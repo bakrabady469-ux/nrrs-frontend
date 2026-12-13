@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NRRS – اختبار الاتصال بقاعدة البيانات</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --text: #1d2733;
+    --muted: #5b6776;
+    --line: #d9dee5;
+    --accent: #0b5cab;
+    --ok: #17794a;
+    --err: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12171d;
+      --surface: #1b222b;
+      --text: #e8edf3;
+      --muted: #9aa6b4;
+      --line: #2e3844;
+      --accent: #5aa5ee;
+      --ok: #4cc38a;
+      --err: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+    line-height: 1.6;
+  }
+  main {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 32px 20px 48px;
+  }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 0.95rem; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  #status { margin: 0 0 16px; font-weight: 600; }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--err); }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  select {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 1rem;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  select:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  #chosen { min-height: 1.6em; margin: 12px 0 0; color: var(--muted); }
+  ul { list-style: none; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .state { color: var(--ok); font-size: 0.9rem; white-space: nowrap; }
+  .state.off { color: var(--err); }
+  button {
+    margin-top: 16px;
+    padding: 9px 18px;
+    font-size: 1rem;
+    color: #fff;
+    background: var(--accent);
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .hint { color: var(--muted); font-size: 0.85rem; margin-top: 20px; }
+  .hint code { direction: ltr; unicode-bidi: embed; }
+</style>
+</head>
+<body>
+<main>
+  <h1>اختبار الاتصال بقاعدة بيانات NRRS</h1>
+  <p class="sub">هذه الصفحة خارج Oracle APEX وتجلب المحطات مباشرة من ORDS.</p>
+
+  <div class="card">
+    <p id="status" role="status">جارٍ جلب المحطات من قاعدة البيانات…</p>
+
+    <label for="station">اختر محطة</label>
+    <select id="station" disabled>
+      <option>جارٍ التحميل…</option>
+    </select>
+    <p id="chosen"></p>
+
+    <ul id="list" aria-label="قائمة المحطات"></ul>
+
+    <button id="retry" type="button" hidden>إعادة المحاولة</button>
+  </div>
+
+  <p class="hint">المصدر: <code id="url"></code></p>
+</main>
+
+<script>
+  // رابط الـ endpoint الذي أنشأناه في ORDS
+  const API_URL = 'https://oracleapex.com/ords/abobakr/nrrs/stations';
+
+  const statusEl = document.getElementById('status');
+  const selectEl = document.getElementById('station');
+  const chosenEl = document.getElementById('chosen');
+  const listEl   = document.getElementById('list');
+  const retryEl  = document.getElementById('retry');
+  document.getElementById('url').textContent = API_URL;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = kind || '';
+  }
+
+  function showLoading() {
+    setStatus('جارٍ جلب المحطات من قاعدة البيانات…');
+    selectEl.disabled = true;
+    selectEl.replaceChildren(new Option('جارٍ التحميل…', ''));
+    listEl.replaceChildren();
+    chosenEl.textContent = '';
+    retryEl.hidden = true;
+  }
+
+  function showStations(items) {
+    if (items.length === 0) {
+      setStatus('وصل الرد لكن لا توجد محطات فيه.', 'err');
+      selectEl.replaceChildren(new Option('لا توجد محطات', ''));
+      retryEl.hidden = false;
+      return;
+    }
+
+    const options = [new Option('— اختر محطة —', '')];
+    const rows = [];
+    for (const s of items) {
+      options.push(new Option(s.station_name, String(s.station_id)));
+
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.textContent = s.station_name;
+      name.dir = 'auto';
+      const state = document.createElement('span');
+      state.textContent = s.station_status;
+      state.className = 'state' + (s.station_status === 'ACTIVE' ? '' : ' off');
+      li.append(name, state);
+      rows.push(li);
+    }
+    selectEl.replaceChildren(...options);
+    selectEl.disabled = false;
+    listEl.replaceChildren(...rows);
+
+    const time = new Date().toLocaleTimeString('ar-EG');
+    setStatus('تم جلب ' + items.length + ' محطة من قاعدة البيانات الحية (' + time + ')', 'ok');
+  }
+
+  function showError(err) {
+    let msg;
+    if (err && typeof err.message === 'string' && err.message.startsWith('HTTP_')) {
+      msg = 'رفض الخادم الطلب (الرمز ' + err.message.slice(5) + ').';
+    } else {
+      msg = 'تعذّر الوصول إلى الخادم. السبب المحتمل: لا يوجد إنترنت، أو المتصفح منع الطلب بسبب CORS. ' +
+            'افتح أدوات المطوّر (F12) ثم Console وانسخ السطر الأحمر.';
+    }
+    setStatus(msg, 'err');
+    selectEl.replaceChildren(new Option('تعذّر التحميل', ''));
+    retryEl.hidden = false;
+    console.error('NRRS stations fetch failed:', err);
+  }
+
+  async function loadStations() {
+    showLoading();
+    try {
+      const res = await fetch(API_URL, { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('HTTP_' + res.status);
+      const data = await res.json();
+      showStations(Array.isArray(data.items) ? data.items : []);
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  selectEl.addEventListener('change', () => {
+    const opt = selectEl.selectedOptions[0];
+    chosenEl.textContent = selectEl.value
+      ? 'المحطة المختارة: ' + opt.textContent + ' (station_id = ' + selectEl.value + ')'
+      : '';
+  });
+  retryEl.addEventListener('click', loadStations);
+
+  loadStations();
+</script>
+</body>
+</html>
