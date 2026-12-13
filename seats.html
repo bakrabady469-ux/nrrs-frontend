@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — Choose a seat</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="theme.js"></script>
+  <script src="api.js"></script>
+  <script src="layout.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header"></div>
+  <main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+    <section id="head" class="flex flex-col gap-gutter-xs"></section>
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-gutter-lg items-start">
+      <section id="picker" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md min-w-0"></section>
+      <aside id="summary" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg lg:sticky lg:top-24"></aside>
+    </div>
+    <p class="text-body-sm text-light-on-surface-variant">Demo: bookings are made for a fixed demo passenger, with no login. The final price is calculated by the server.</p>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = NRRS.ui.esc;
+  NRRS.renderHeader('search');
+
+  // ---- URL params ----
+  var q = new URLSearchParams(location.search);
+  var tripId = parseInt(q.get('trip'), 10), fromO = parseInt(q.get('from'), 10), toO = parseInt(q.get('to'), 10);
+  var valid = tripId > 0 && fromO > 0 && toO > fromO;
+  var saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('nrrs_trip') || 'null'); } catch (e) {}
+  if (saved && (!saved.trip || saved.trip.trip_id !== tripId || saved.from.order !== fromO || saved.to.order !== toO)) saved = null;
+
+  var S = { stops: [], seats: [], fares: {}, fareRows: [], coach: null, sel: null, busy: false, done: null, msg: '' };
+
+  function pretty(s) {
+    return String(s || '').toLowerCase().split('_').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+  }
+  function free(s) { return Number(s.is_available) === 1; }
+
+  function coaches() {
+    var m = {};
+    S.seats.forEach(function (s) {
+      var k = s.coach_sequence;
+      (m[k] = m[k] || { seq: k, number: s.coach_number, type: s.coach_type, seats: [] }).seats.push(s);
+    });
+    return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return a.seq - b.seq; });
+  }
+
+  // ---- header block (route, times) ----
+  function renderHead() {
+    var a = S.stops.filter(function (s) { return s.stop_order === fromO; })[0];
+    var b = S.stops.filter(function (s) { return s.stop_order === toO; })[0];
+    var fromName = a ? a.station_name : (saved ? saved.from.name : 'Stop ' + fromO);
+    var toName = b ? b.station_name : (saved ? saved.to.name : 'Stop ' + toO);
+    var train = saved ? esc(saved.trip.type_name) + ' · Train ' + esc(saved.trip.train_number) : 'Trip #' + tripId;
+    var times = (a && b) ? NRRS.fmt.date(a.scheduled_departure) + ' · ' + NRRS.fmt.time(a.scheduled_departure) + ' → ' + NRRS.fmt.time(b.scheduled_arrival) : '';
+    $('head').innerHTML =
+      '<a href="index.html" class="inline-flex items-center gap-gutter-xs text-label-lg text-light-primary w-fit"><span class="material-symbols-outlined text-title-md">arrow_back</span>Back to search</a>' +
+      '<h1 class="font-headline text-headline-lg">' + esc(fromName) + ' → ' + esc(toName) + '</h1>' +
+      '<p class="text-body-md text-light-on-surface-variant">' + train + (times ? ' · <span class="font-mono text-mono-sm">' + esc(times) + '</span>' : '') + '</p>';
+  }
+
+  // ---- seat picker ----
+  function renderPicker() {
+    var cs = coaches();
+    if (!cs.length) { $('picker').innerHTML = '<p class="p-gutter-lg text-body-md">No seats were returned for this trip.</p>'; return; }
+    var cur = cs.filter(function (c) { return c.seq === S.coach; })[0] || cs[0];
+    S.coach = cur.seq;
+
+    var tabs = cs.map(function (c) {
+      var n = c.seats.filter(free).length, on = c.seq === cur.seq;
+      var cls = on ? 'bg-light-primary text-light-on-primary border-light-primary'
+                   : 'bg-light-surface-container-lowest text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-low';
+      return '<button type="button" data-coach="' + c.seq + '" class="shrink-0 px-gutter-md py-gutter-xs rounded-full border text-label-lg ' + cls + '">' +
+             'Coach ' + esc(c.number) + ' <span class="opacity-75">(' + n + ' free)</span></button>';
+    }).join('');
+
+    var seats = cur.seats.slice().sort(function (a, b) {
+      return String(a.seat_number).localeCompare(String(b.seat_number), undefined, { numeric: true });
+    }).map(function (s) {
+      var ok = free(s), on = S.sel && S.sel.trip_seat_id === s.trip_seat_id;
+      var cls = !ok ? 'bg-light-surface-container text-light-outline border-light-outline-variant cursor-not-allowed line-through'
+              : on ? 'bg-light-primary text-light-on-primary border-light-primary'
+              : 'bg-light-surface-container-lowest border-light-outline-variant hover:border-light-primary cursor-pointer';
+      var tag = Number(s.is_window) === 1 ? 'W' : Number(s.is_aisle) === 1 ? 'A' : '&nbsp;';
+      return '<button type="button" ' + (ok ? 'data-seat="' + esc(s.trip_seat_id) + '"' : 'disabled') +
+             ' aria-label="Seat ' + esc(s.seat_number) + (ok ? '' : ' (taken)') + '"' +
+             ' class="w-14 h-14 rounded border flex flex-col items-center justify-center ' + cls + '">' +
+             '<span class="font-mono text-mono-sm leading-none">' + esc(s.seat_number) + '</span>' +
+             '<span class="text-label-md leading-none mt-1 opacity-75">' + tag + '</span></button>';
+    }).join('');
+
+    $('picker').innerHTML =
+      '<div class="p-gutter-md border-b border-light-outline-variant flex gap-gutter-sm overflow-x-auto">' + tabs + '</div>' +
+      '<div class="p-gutter-lg flex flex-col gap-gutter-md">' +
+        '<div class="flex flex-wrap items-center justify-between gap-gutter-sm">' +
+          '<h2 class="font-title text-title-md">Coach ' + esc(cur.number) + ' <span class="font-body text-body-md text-light-on-surface-variant">· ' + esc(pretty(cur.type)) + '</span></h2>' +
+          '<p class="text-label-md text-light-on-surface-variant">W = window · A = aisle · crossed out = taken</p></div>' +
+        '<div class="flex flex-wrap gap-gutter-sm">' + seats + '</div>' +
+      '</div>';
+  }
+
+  $('picker').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t || S.busy || S.done) return;
+    if (t.dataset.coach) { S.coach = Number(t.dataset.coach); renderPicker(); return; }
+    if (t.dataset.seat) {
+      S.sel = S.seats.filter(function (s) { return String(s.trip_seat_id) === t.dataset.seat; })[0] || null;
+      S.msg = ''; renderPicker(); renderSummary();
+    }
+  });
+
+  // ---- summary / booking ----
+  function renderSummary() {
+    var box = $('summary');
+    if (!valid) { box.innerHTML = ''; return; }
+
+    if (S.done) {
+      var d = S.done;
+      box.innerHTML =
+        '<div class="flex flex-col gap-gutter-md">' +
+        '<div class="flex items-center gap-gutter-sm text-on-status-confirmed"><span class="material-symbols-outlined text-headline-md">check_circle</span><h2 class="font-title text-title-lg">Booking created</h2></div>' +
+        '<dl class="flex flex-col gap-gutter-sm text-body-md">' +
+          '<div><dt class="text-label-md text-light-on-surface-variant">Reference</dt><dd class="font-mono text-mono-sm text-light-primary break-all">' + esc(d.booking_reference) + '</dd></div>' +
+          '<div><dt class="text-label-md text-light-on-surface-variant">Amount</dt><dd class="font-title text-title-md">' + esc(NRRS.fmt.egp(d.total_amount)) + '</dd></div>' +
+          '<div><dt class="text-label-md text-light-on-surface-variant">Status</dt><dd><span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-status-pending text-on-status-pending border border-status-pending-border/30 text-label-md"><span class="w-1.5 h-1.5 rounded-full bg-on-status-pending"></span>' + esc(pretty(d.status)) + '</span></dd></div>' +
+        '</dl>' +
+        '<p class="text-body-sm text-light-on-surface-variant">The booking stays pending until an employee records the payment.</p>' +
+        '<button id="again" type="button" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg">Book another seat</button>' +
+        '<a href="index.html" class="text-center text-label-lg text-light-primary">Back to search</a>' +
+        '</div>';
+      $('again').addEventListener('click', function () { S.done = null; S.sel = null; S.msg = ''; load(); });
+      return;
+    }
+
+    var fareList = S.fareRows.length
+      ? '<ul class="flex flex-col gap-gutter-xs text-body-sm">' + S.fareRows.map(function (r) {
+          return '<li class="flex justify-between"><span class="text-light-on-surface-variant">' + esc(pretty(r.seat_type)) + '</span><span class="font-mono text-mono-sm">' + esc(NRRS.fmt.egp(r.fare_total)) + '</span></li>';
+        }).join('') + '</ul>'
+      : '';
+
+    var msg = S.msg ? '<div class="p-gutter-md rounded bg-light-error-container text-light-on-error-container text-body-sm" role="alert">' + esc(S.msg) + '</div>' : '';
+
+    if (!S.sel) {
+      box.innerHTML = '<div class="flex flex-col gap-gutter-md"><h2 class="font-title text-title-lg">Your seat</h2>' +
+        '<p class="text-body-md text-light-on-surface-variant">Pick a free seat on the left.</p>' +
+        (fareList ? '<div><p class="text-label-md text-light-on-surface-variant mb-gutter-xs">Fares for this journey</p>' + fareList + '</div>' : '') + msg + '</div>';
+      return;
+    }
+    var s = S.sel, price = S.fares[s.seat_type];
+    box.innerHTML =
+      '<div class="flex flex-col gap-gutter-md"><h2 class="font-title text-title-lg">Your seat</h2>' +
+      '<dl class="grid grid-cols-2 gap-gutter-md text-body-md">' +
+        '<div><dt class="text-label-md text-light-on-surface-variant">Coach</dt><dd class="font-mono text-mono-sm">' + esc(s.coach_number) + '</dd></div>' +
+        '<div><dt class="text-label-md text-light-on-surface-variant">Seat</dt><dd class="font-mono text-mono-sm">' + esc(s.seat_number) + '</dd></div>' +
+        '<div><dt class="text-label-md text-light-on-surface-variant">Type</dt><dd>' + esc(pretty(s.seat_type)) + '</dd></div>' +
+        '<div><dt class="text-label-md text-light-on-surface-variant">Position</dt><dd>' + (Number(s.is_window) === 1 ? 'Window' : Number(s.is_aisle) === 1 ? 'Aisle' : 'Middle') + '</dd></div>' +
+      '</dl>' +
+      '<div class="flex items-baseline justify-between border-t border-light-outline-variant pt-gutter-md"><span class="text-label-md text-light-on-surface-variant">Fare</span>' +
+        '<span class="font-title text-title-lg">' + (price !== undefined ? esc(NRRS.fmt.egp(price)) : '—') + '</span></div>' +
+      msg +
+      '<button id="book-btn" type="button" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg hover:bg-light-primary-container disabled:opacity-60 disabled:cursor-wait">' + (S.busy ? 'Booking…' : 'Book this seat') + '</button>' +
+      '</div>';
+    $('book-btn').disabled = S.busy;
+    $('book-btn').addEventListener('click', book);
+  }
+
+  async function book() {
+    if (!S.sel || S.busy) return;
+    S.busy = true; S.msg = ''; renderSummary();
+    try {
+      var r = await NRRS.post('/bookings', { trip_id: tripId, from_order: fromO, to_order: toO, trip_seat_id: S.sel.trip_seat_id });
+      S.done = r; S.busy = false; renderSummary();
+    } catch (e) {
+      S.busy = false;
+      if (e.status === 409) {
+        S.msg = 'Sorry, this seat was just taken. Please choose another seat.';
+        S.sel = null; await load(true);
+      } else { S.msg = e.message; renderSummary(); }
+    }
+  }
+
+  // ---- loading ----
+  async function load(keepMsg) {
+    if (!valid) {
+      $('head').innerHTML = '<h1 class="font-headline text-headline-lg">Choose a seat</h1>';
+      NRRS.ui.error($('picker'), 'This page needs a trip. Please start from the search page and press "احجز مقعداً".');
+      return;
+    }
+    NRRS.ui.loading($('picker'), 'Loading seats… this can take a few seconds');
+    renderHead(); renderSummary();
+    try {
+      var base = '/trips/' + tripId;
+      var res = await Promise.all([
+        NRRS.getAll(base + '/stops'),
+        NRRS.getAll(base + '/seats/' + fromO + '/' + toO),
+        NRRS.getAll(base + '/fare/' + fromO + '/' + toO).catch(function () { return []; })
+      ]);
+      S.stops = res[0]; S.seats = res[1]; S.fareRows = res[2]; S.fares = {};
+      res[2].forEach(function (r) { S.fares[r.seat_type] = Number(r.fare_total); });
+      if (S.sel && !S.seats.some(function (s) { return s.trip_seat_id === S.sel.trip_seat_id && free(s); })) S.sel = null;
+      if (!keepMsg) S.msg = '';
+      renderHead(); renderPicker(); renderSummary();
+    } catch (e) { NRRS.ui.error($('picker'), e.message, load); }
+  }
+
+  document.addEventListener('nrrs:rolechange', function () { /* demo: page works for any role */ });
+  load();
+})();
+</script>
+</body>
+</html>

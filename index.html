@@ -113,6 +113,12 @@
     background: var(--accent); color: var(--on-accent); border: 0;
     padding: 5px 14px; border-radius: 8px; font-weight: 600;
   }
+  .book {
+    background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent);
+    padding: 6px 14px; border-radius: 8px; font-weight: 600;
+  }
+  .book:disabled { opacity: 0.6; cursor: wait; }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .detail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 
   .tl { list-style: none; margin: 0; padding: 0; }
@@ -313,6 +319,28 @@
     const durEl = el('span', { class: 'dur' }, full ? fmtDuration(t.scheduled_departure, t.scheduled_arrival) : '');
     const detail = el('div', { class: 'detail', hidden: true });
     const btn = el('button', { class: 'toggle', type: 'button', 'aria-expanded': 'false' }, 'عرض المحطات');
+    const bookBtn = el('button', { class: 'book', type: 'button' }, 'احجز مقعداً');
+
+    bookBtn.addEventListener('click', async () => {
+      bookBtn.disabled = true;
+      bookBtn.textContent = 'جارٍ التحضير…';
+      try {
+        const stops = await getStops(t.trip_id);
+        const a = stops.find((s) => s.station_id === fromId);
+        const b = stops.find((s) => s.station_id === toId);
+        if (!a || !b || a.stop_order >= b.stop_order) throw new Error('BAD_STOPS');
+        try {
+          sessionStorage.setItem('nrrs_trip', JSON.stringify({
+            trip: { trip_id: t.trip_id, train_number: t.train_number, train_name: t.train_name, type_name: t.type_name, service_date: t.service_date },
+            from: { order: a.stop_order, name: a.station_name }, to: { order: b.stop_order, name: b.station_name }
+          }));
+        } catch (e) { /* storage may be blocked; the seats page still works */ }
+        location.href = 'seats.html?trip=' + t.trip_id + '&from=' + a.stop_order + '&to=' + b.stop_order;
+      } catch (err) {
+        bookBtn.disabled = false;
+        bookBtn.textContent = 'تعذّر التحضير، حاول مرة أخرى';
+      }
+    });
 
     async function loadDetail() {
       detail.replaceChildren(el('p', { class: 'note' }, 'جارٍ تحميل المحطات…'));
@@ -342,7 +370,7 @@
         el('div', { class: 'end last' }, arrEl, el('span', { class: 'sname', dir: 'auto' }, state.names.get(toId)))),
       el('div', { class: 'row3' },
         el('span', { class: 'chip' }, STATUS_AR[t.trip_status] || t.trip_status),
-        btn),
+        el('div', { class: 'acts' }, btn, bookBtn)),
       detail);
 
     function setTimes(dep, arr) {

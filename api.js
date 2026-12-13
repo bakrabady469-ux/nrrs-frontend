@@ -31,6 +31,26 @@
     return data;
   }
 
+  // Reads every page of a collection. After page 1 it asks 4 pages at a time (seat lists are long).
+  async function getAll(path) {
+    var sep = path.indexOf('?') >= 0 ? '&' : '?';
+    var first = await request('GET', path);
+    var all = (first.items || []).slice();
+    if (!first.hasMore) return all;
+    var step = first.limit || all.length || 25;
+    var offset = step, done = false;
+    while (!done) {
+      var offs = [offset, offset + step, offset + 2 * step, offset + 3 * step];
+      var pages = await Promise.all(offs.map(function (o) { return request('GET', path + sep + 'offset=' + o); }));
+      for (var i = 0; i < pages.length; i++) {
+        all.push.apply(all, pages[i].items || []);
+        if (!pages[i].hasMore) { done = true; break; }
+      }
+      offset += 4 * step;
+    }
+    return all;
+  }
+
   var items = function (json) { return (json && json.items) || []; };
 
   // ---- formatting ----
@@ -65,6 +85,7 @@
     API_BASE: API_BASE, ROLES: ROLES, ui: ui, items: items,
     getRole: getRole, setRole: setRole,
     get: function (p) { return request('GET', p); },
+    getAll: getAll,
     post: function (p, b) { return request('POST', p, b); },
     fmt: {
       time: function (v) { return safe(fmtTime, v); },
