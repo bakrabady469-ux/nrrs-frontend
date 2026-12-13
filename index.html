@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>النظام القومي لحجز القطارات – البحث عن رحلة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f2f5f8;
+    --surface: #ffffff;
+    --text: #15202b;
+    --muted: #566574;
+    --line: #d5dce4;
+    --accent: #0b3c5d;
+    --on-accent: #ffffff;
+    --signal: #e8a200;
+    --chip-bg: #e3f1ea;
+    --chip-fg: #17613c;
+    --ok: #1f9d62;
+    --err: #b3261e;
+    --err-bg: #fdecea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1319;
+      --surface: #151d26;
+      --text: #e5ebf1;
+      --muted: #93a1af;
+      --line: #2a3643;
+      --accent: #6cb4ee;
+      --on-accent: #08202f;
+      --signal: #f0b429;
+      --chip-bg: #16342a;
+      --chip-fg: #7fd6a6;
+      --err: #ff8a80;
+      --err-bg: #3a1a18;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "IBM Plex Sans Arabic", system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 18px; }
+  .top { background: var(--surface); border-bottom: 1px solid var(--line); }
+  .top .wrap {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; padding-block: 16px;
+  }
+  h1 { margin: 0; font-size: 1.2rem; font-weight: 700; }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
+  .live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .live.ok::before { background: var(--ok); }
+  .live.err { color: var(--err); }
+  .live.err::before { background: var(--err); }
+
+  .search {
+    margin-top: 20px; padding: 16px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px;
+  }
+  .field label { display: block; margin-bottom: 4px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+  select {
+    width: 100%; padding: 9px 10px; font: inherit; font-size: 1rem;
+    color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px;
+  }
+  select:disabled { opacity: 0.6; }
+  select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  #summary { margin: 18px 2px 10px; font-weight: 600; min-height: 1.6em; }
+  .note { color: var(--muted); margin: 8px 2px; }
+  .err {
+    background: var(--err-bg); color: var(--err);
+    border-radius: 8px; padding: 12px 14px; margin: 8px 0;
+  }
+  .err button { margin-inline-start: 10px; }
+
+  .trip {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 12px;
+  }
+  .row1, .row3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .type { font-size: 1rem; }
+  .muted { color: var(--muted); font-size: 0.9rem; }
+  .journey { display: flex; align-items: center; gap: 14px; margin: 14px 0; }
+  .end { display: flex; flex-direction: column; min-width: 96px; }
+  .end.last { align-items: flex-end; }
+  .time { font-size: 1.6rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; direction: ltr; }
+  .sname { color: var(--muted); font-size: 0.9rem; }
+  .path { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 60px; }
+  .dur { font-size: 0.85rem; color: var(--muted); min-height: 1.3em; text-align: center; }
+  .line { display: block; width: 100%; height: 2px; background: var(--line); border-radius: 1px; }
+  .chip {
+    background: var(--chip-bg); color: var(--chip-fg);
+    padding: 2px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600;
+  }
+  button { font: inherit; cursor: pointer; }
+  .toggle {
+    background: none; border: 1px solid var(--line); color: var(--accent);
+    padding: 6px 14px; border-radius: 8px; font-weight: 600;
+  }
+  .toggle:hover { border-color: var(--accent); }
+  .err button {
+    background: var(--accent); color: var(--on-accent); border: 0;
+    padding: 5px 14px; border-radius: 8px; font-weight: 600;
+  }
+  .detail { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+  .tl { list-style: none; margin: 0; padding: 0; }
+  .stop {
+    position: relative; display: flex; justify-content: space-between; gap: 12px;
+    padding: 6px 0; padding-inline-start: 30px;
+  }
+  .stop::before {
+    content: ""; position: absolute; inset-inline-start: 7px; top: 0; bottom: 0;
+    width: 2px; background: var(--line);
+  }
+  .stop:first-child::before { top: 50%; }
+  .stop:last-child::before { bottom: 50%; }
+  .stop .dot {
+    position: absolute; inset-inline-start: 2px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
+    border-radius: 50%; background: var(--surface); border: 2px solid var(--line);
+  }
+  .stop.in::before { background: var(--accent); }
+  .stop.in .dot { border-color: var(--accent); }
+  .stop.board::before { top: 50%; }
+  .stop.alight::before { bottom: 50%; }
+  .stop.board .dot, .stop.alight .dot { background: var(--signal); border-color: var(--signal); }
+  .stop.out { opacity: 0.55; }
+  .stop-name em {
+    font-style: normal; font-size: 0.8rem; font-weight: 600; margin-inline-start: 8px;
+    color: var(--signal);
+  }
+  .stop-times { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  footer { margin: 28px 0 40px; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>النظام القومي لحجز القطارات</h1>
+    <span id="live" class="live" role="status">جارٍ الاتصال…</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="search" aria-label="البحث عن رحلة">
+    <div class="field"><label for="from">من</label><select id="from" disabled></select></div>
+    <div class="field"><label for="to">إلى</label><select id="to" disabled></select></div>
+    <div class="field"><label for="date">التاريخ</label><select id="date" disabled></select></div>
+    <div class="field"><label for="type">نوع القطار</label><select id="type" disabled></select></div>
+  </section>
+
+  <p id="summary" role="status"></p>
+  <div id="results"></div>
+
+  <footer>
+    الأوقات بالتوقيت المحلي للقطار كما هي مخزنة في قاعدة البيانات. الرحلات المعروضة بيانات تجريبية لأغراض العرض.
+  </footer>
+</main>
+
+<noscript><p class="wrap">تحتاج هذه الصفحة إلى تفعيل JavaScript.</p></noscript>
+
+<script>
+(() => {
+  'use strict';
+
+  // عنوان الـ API (ORDS) الذي أنشأناه
+  const API = 'https://oracleapex.com/ords/abobakr/nrrs';
+  const STATUS_AR = { SCHEDULED: 'مجدولة' };
+
+  const state = {
+    trips: [],
+    names: new Map(),    // station_id -> name
+    order: [],           // station ids in route order (taken from the first trip)
+    stops: new Map(),    // trip_id -> Promise<stops[]>
+    token: 0             // identifies the latest search, to ignore stale answers
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function el(tag, props = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null) n.append(kid);
+    return n;
+  }
+
+  // ---------- التنسيق ----------
+  // ORDS يضيف Z (UTC) لكن القيم في القاعدة هي الوقت المحلي للقطار، لذلك نعرضها بصيغة UTC دون إزاحة.
+  const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+  const dateFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const fmtTime = (iso) => (iso ? timeFmt.format(new Date(iso)) : '—');
+  const fmtDateKey = (key) => dateFmt.format(new Date(key + 'T00:00:00Z'));
+
+  function fmtDuration(a, b) {
+    const mins = Math.round((new Date(b) - new Date(a)) / 60000);
+    if (!Number.isFinite(mins) || mins < 0) return '';
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m ? h + ' س ' + m + ' د' : h + ' ساعة';
+  }
+
+  function tripsWord(n) {
+    if (n === 1) return 'رحلة واحدة';
+    if (n === 2) return 'رحلتان';
+    return n <= 10 ? n + ' رحلات' : n + ' رحلة';
+  }
+
+  function localDateKey(d) {
+    const p = (x) => String(x).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  // ---------- الاتصال بالـ API ----------
+  async function getJson(path) {
+    const res = await fetch(API + path, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('HTTP_' + res.status);
+    return res.json();
+  }
+
+  async function getAll(path) {
+    const items = [];
+    let offset = 0;
+    for (;;) {
+      const url = offset ? path + (path.includes('?') ? '&' : '?') + 'offset=' + offset : path;
+      const data = await getJson(url);
+      const page = data.items || [];
+      items.push(...page);
+      if (!data.hasMore || page.length === 0) return items;
+      offset += page.length;
+    }
+  }
+
+  function getStops(tripId) {
+    if (!state.stops.has(tripId)) {
+      const p = getAll('/trips/' + tripId + '/stops')
+        .then((items) => items.sort((a, b) => a.stop_order - b.stop_order))
+        .catch((err) => { state.stops.delete(tripId); throw err; });
+      state.stops.set(tripId, p);
+    }
+    return state.stops.get(tripId);
+  }
+
+  async function runPool(items, worker, limit = 4) {
+    const queue = items.slice();
+    const lanes = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+      while (queue.length) await worker(queue.shift());
+    });
+    await Promise.all(lanes);
+  }
+
+  // ---------- عناصر الواجهة ----------
+  function setLive(kind, text) {
+    const n = $('live');
+    n.className = 'live ' + kind;
+    n.textContent = text;
+  }
+
+  function setControls(enabled) {
+    for (const id of ['from', 'to', 'date', 'type']) $(id).disabled = !enabled;
+  }
+
+  function fillSelect(id, pairs) {
+    $(id).replaceChildren(...pairs.map(([value, text]) => new Option(text, String(value))));
+  }
+
+  function errorWithRetry(message, retry) {
+    const btn = el('button', { type: 'button' }, 'إعادة المحاولة');
+    btn.addEventListener('click', retry);
+    return el('div', { class: 'err', role: 'alert' }, message, btn);
+  }
+
+  function stopTimes(s) {
+    if (!s.scheduled_arrival) return 'مغادرة ' + fmtTime(s.scheduled_departure);
+    if (!s.scheduled_departure) return 'وصول ' + fmtTime(s.scheduled_arrival);
+    return fmtTime(s.scheduled_arrival) + ' – ' + fmtTime(s.scheduled_departure);
+  }
+
+  function timeline(stops, fromId, toId) {
+    let iFrom = stops.findIndex((s) => s.station_id === fromId);
+    let iTo = stops.findIndex((s) => s.station_id === toId);
+    if (iFrom < 0 || iTo < 0) { iFrom = 0; iTo = stops.length - 1; }
+    const ol = el('ol', { class: 'tl' });
+    stops.forEach((s, i) => {
+      const role = i === iFrom ? 'board' : i === iTo ? 'alight' : '';
+      const cls = 'stop ' + (i >= iFrom && i <= iTo ? 'in' : 'out') + (role ? ' ' + role : '');
+      const label = role === 'board' ? 'ركوب' : role === 'alight' ? 'نزول' : null;
+      ol.append(el('li', { class: cls },
+        el('span', { class: 'dot', 'aria-hidden': 'true' }),
+        el('span', { class: 'stop-name', dir: 'auto' }, s.station_name, label ? el('em', {}, label) : null),
+        el('span', { class: 'stop-times' }, stopTimes(s))));
+    });
+    return ol;
+  }
+
+  function tripCard(t, fromId, toId, full) {
+    const depEl = el('span', { class: 'time' }, full ? fmtTime(t.scheduled_departure) : '…');
+    const arrEl = el('span', { class: 'time' }, full ? fmtTime(t.scheduled_arrival) : '…');
+    const durEl = el('span', { class: 'dur' }, full ? fmtDuration(t.scheduled_departure, t.scheduled_arrival) : '');
+    const detail = el('div', { class: 'detail', hidden: true });
+    const btn = el('button', { class: 'toggle', type: 'button', 'aria-expanded': 'false' }, 'عرض المحطات');
+
+    async function loadDetail() {
+      detail.replaceChildren(el('p', { class: 'note' }, 'جارٍ تحميل المحطات…'));
+      try {
+        const stops = await getStops(t.trip_id);
+        detail.replaceChildren(timeline(stops, fromId, toId));
+      } catch (err) {
+        detail.replaceChildren(errorWithRetry('تعذّر تحميل المحطات.', loadDetail));
+      }
+    }
+
+    btn.addEventListener('click', () => {
+      const wasOpen = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!wasOpen));
+      btn.textContent = wasOpen ? 'عرض المحطات' : 'إخفاء المحطات';
+      detail.hidden = wasOpen;
+      if (!wasOpen) loadDetail();
+    });
+
+    const node = el('article', { class: 'trip' },
+      el('div', { class: 'row1' },
+        el('strong', { class: 'type', dir: 'auto' }, t.type_name),
+        el('span', { class: 'muted' }, 'قطار رقم ' + t.train_number)),
+      el('div', { class: 'journey' },
+        el('div', { class: 'end' }, depEl, el('span', { class: 'sname', dir: 'auto' }, state.names.get(fromId))),
+        el('div', { class: 'path' }, durEl, el('span', { class: 'line', 'aria-hidden': 'true' })),
+        el('div', { class: 'end last' }, arrEl, el('span', { class: 'sname', dir: 'auto' }, state.names.get(toId)))),
+      el('div', { class: 'row3' },
+        el('span', { class: 'chip' }, STATUS_AR[t.trip_status] || t.trip_status),
+        btn),
+      detail);
+
+    function setTimes(dep, arr) {
+      if (dep && arr) {
+        depEl.textContent = fmtTime(dep);
+        arrEl.textContent = fmtTime(arr);
+        durEl.textContent = fmtDuration(dep, arr);
+      } else {
+        depEl.textContent = '—';
+        arrEl.textContent = '—';
+        durEl.textContent = 'الوقت غير متاح';
+      }
+    }
+    return { node, setTimes };
+  }
+
+  // ---------- البحث ----------
+  async function runSearch() {
+    const token = ++state.token;
+    const fromId = Number($('from').value);
+    const toId = Number($('to').value);
+    const date = $('date').value;
+    const type = $('type').value;
+    const summary = $('summary');
+    const results = $('results');
+    results.replaceChildren();
+
+    const firstId = state.order[0];
+    const lastId = state.order[state.order.length - 1];
+
+    if (fromId === toId) {
+      summary.textContent = 'اختر محطتين مختلفتين.';
+      return;
+    }
+    if (state.order.indexOf(fromId) > state.order.indexOf(toId)) {
+      summary.textContent = 'لا توجد رحلات في هذا الاتجاه حالياً. الرحلات المتاحة تسير من ' +
+        state.names.get(firstId) + ' نحو ' + state.names.get(lastId) + '.';
+      return;
+    }
+
+    const list = state.trips
+      .filter((t) => t.service_date.slice(0, 10) === date && (!type || t.type_name === type))
+      .sort((a, b) => a.scheduled_departure.localeCompare(b.scheduled_departure));
+
+    if (list.length === 0) {
+      summary.textContent = 'لا توجد رحلات بهذه المعايير. جرّب تاريخاً أو نوع قطار آخر.';
+      return;
+    }
+    summary.textContent = tripsWord(list.length) + ' يوم ' + fmtDateKey(date);
+
+    const full = fromId === firstId && toId === lastId;
+    const pending = [];
+    for (const t of list) {
+      const card = tripCard(t, fromId, toId, full);
+      results.append(card.node);
+      if (!full) pending.push({ t, card });
+    }
+
+    // رحلة جزئية: نحتاج أوقات محطتي الركوب والنزول من محطات الرحلة.
+    await runPool(pending, async ({ t, card }) => {
+      if (token !== state.token) return;
+      try {
+        const stops = await getStops(t.trip_id);
+        if (token !== state.token) return;
+        const a = stops.find((s) => s.station_id === fromId);
+        const b = stops.find((s) => s.station_id === toId);
+        card.setTimes(a && a.scheduled_departure, b && b.scheduled_arrival);
+      } catch (err) {
+        if (token === state.token) card.setTimes(null, null);
+      }
+    });
+  }
+
+  // ---------- التهيئة ----------
+  async function init() {
+    setLive('wait', 'جارٍ الاتصال بقاعدة البيانات…');
+    setControls(false);
+    $('summary').textContent = '';
+    $('results').replaceChildren(el('p', { class: 'note' }, 'جارٍ تحميل الرحلات…'));
+    try {
+      const [stations, trips] = await Promise.all([getAll('/stations'), getAll('/trips')]);
+      if (trips.length === 0) throw new Error('EMPTY');
+      // ترتيب المحطات على الخط يؤخذ من محطات أول رحلة (يوجد خط واحد في البيانات الحالية).
+      const ref = await getStops(trips[0].trip_id);
+
+      state.trips = trips;
+      state.names = new Map(stations.map((s) => [s.station_id, s.station_name]));
+      for (const s of ref) if (!state.names.has(s.station_id)) state.names.set(s.station_id, s.station_name);
+      const inactive = new Set(stations.filter((s) => s.station_status !== 'ACTIVE').map((s) => s.station_id));
+      state.order = ref.map((s) => s.station_id).filter((id) => !inactive.has(id));
+
+      const stationPairs = state.order.map((id) => [id, state.names.get(id)]);
+      fillSelect('from', stationPairs);
+      fillSelect('to', stationPairs);
+      $('from').value = String(state.order[0]);
+      $('to').value = String(state.order[state.order.length - 1]);
+
+      const dates = [...new Set(trips.map((t) => t.service_date.slice(0, 10)))].sort();
+      fillSelect('date', dates.map((d) => [d, fmtDateKey(d)]));
+      const today = localDateKey(new Date());
+      $('date').value = dates.includes(today) ? today : dates[0];
+
+      const types = [...new Set(trips.map((t) => t.type_name))].sort();
+      fillSelect('type', [['', 'كل الأنواع'], ...types.map((x) => [x, x])]);
+
+      setControls(true);
+      setLive('ok', 'متصل بقاعدة البيانات');
+      await runSearch();
+    } catch (err) {
+      console.error('NRRS init failed:', err);
+      setLive('err', 'تعذّر الاتصال');
+      $('results').replaceChildren(errorWithRetry('تعذّر تحميل البيانات من الخادم. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.', init));
+    }
+  }
+
+  for (const id of ['from', 'to', 'date', 'type']) $(id).addEventListener('change', runSearch);
+  init();
+})();
+</script>
+</body>
+</html>
