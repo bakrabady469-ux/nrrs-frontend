@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — Stage 1 check</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="assets/theme.js"></script>
+  <script src="assets/api.js"></script>
+  <script src="assets/layout.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header"></div>
+  <main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
+    <section>
+      <h1 class="font-headline text-headline-lg">Stage 1 check</h1>
+      <p class="text-body-md text-light-on-surface-variant">Change the role at the top: the menu changes. The box below is live data from the API (GET /dashboard).</p>
+      <p class="text-body-sm mt-gutter-sm">Current role: <strong id="role-now"></strong></p>
+    </section>
+    <section id="box" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md"></section>
+  </main>
+  <script>
+    NRRS.renderHeader('none');
+    var roleEl = document.getElementById('role-now');
+    function showRole() { roleEl.textContent = NRRS.getRole(); }
+    showRole();
+    document.addEventListener('nrrs:rolechange', showRole);
+
+    var box = document.getElementById('box');
+    async function load() {
+      NRRS.ui.loading(box, 'Loading dashboard…');
+      try {
+        var rows = NRRS.items(await NRRS.api.dashboard());
+        if (!rows.length) { NRRS.ui.error(box, 'The API answered but returned no rows.', load); return; }
+        var r = rows[0];
+        box.innerHTML = '<dl class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md p-gutter-lg">' +
+          Object.keys(r).map(function (k) {
+            return '<div><dt class="text-label-md text-light-on-surface-variant">' + NRRS.ui.esc(k) + '</dt>' +
+                   '<dd class="font-mono text-mono-sm">' + NRRS.ui.esc(r[k]) + '</dd></div>';
+          }).join('') + '</dl>';
+      } catch (e) { NRRS.ui.error(box, e.message, load); }
+    }
+    load();
+  </script>
+</body>
+</html>
