@@ -31,17 +31,19 @@
     return data;
   }
 
-  // Reads every page of a collection. After page 1 it asks 4 pages at a time (seat lists are long).
+  // Reads every page of a collection. Asks for up to 1000 rows per request (verified on /seats: one request
+  // instead of two). If the server ignored the limit, it keeps paging, 4 pages at a time.
   async function getAll(path) {
     var sep = path.indexOf('?') >= 0 ? '&' : '?';
-    var first = await request('GET', path);
+    var base = /[?&]limit=/.test(path) ? path : path + sep + 'limit=1000';
+    var first = await request('GET', base);
     var all = (first.items || []).slice();
     if (!first.hasMore) return all;
     var step = first.limit || all.length || 25;
     var offset = step, done = false;
     while (!done) {
       var offs = [offset, offset + step, offset + 2 * step, offset + 3 * step];
-      var pages = await Promise.all(offs.map(function (o) { return request('GET', path + sep + 'offset=' + o); }));
+      var pages = await Promise.all(offs.map(function (o) { return request('GET', base + '&offset=' + o); }));
       for (var i = 0; i < pages.length; i++) {
         all.push.apply(all, pages[i].items || []);
         if (!pages[i].hasMore) { done = true; break; }
