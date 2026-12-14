@@ -6,7 +6,7 @@
     Citizen:  [{ key: 'search',   label: 'Search trips', href: 'index.html', ready: true },
                { key: 'mybooks',  label: 'My bookings',  href: 'my-bookings.html', ready: true }],
     Employee: [{ key: 'bookings', label: 'Bookings',     href: 'bookings.html', ready: true }],
-    Admin:    [{ key: 'dashboard',label: 'Dashboard',    href: 'dashboard.html', ready: false },
+    Admin:    [{ key: 'dashboard',label: 'Dashboard',    href: 'dashboard.html', ready: true },
                { key: 'stations', label: 'Stations',     href: 'stations.html', ready: false },
                { key: 'trips',    label: 'Trips',        href: 'trips.html', ready: false }]
   };

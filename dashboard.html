@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NRRS — Dashboard (Admin)</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+<script src="theme.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body">
+<div id="app-header"></div>
+
+<main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+  <div class="flex flex-wrap items-end justify-between gap-gutter-md">
+    <div>
+      <h1 class="font-headline text-headline-lg">Dashboard</h1>
+      <p class="text-body-md text-light-on-surface-variant">System overview and booking revenue (read only).</p>
+    </div>
+    <button id="refresh" class="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-low text-label-md">Refresh</button>
+  </div>
+
+  <div id="state"></div>
+
+  <section id="sys" class="hidden flex flex-col gap-gutter-md">
+    <h2 class="font-headline text-title-lg">Network</h2>
+    <div id="sys-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md"></div>
+  </section>
+
+  <section id="bk" class="hidden flex flex-col gap-gutter-md">
+    <h2 class="font-headline text-title-lg">Bookings</h2>
+    <div id="bk-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md"></div>
+    <h2 class="font-headline text-title-lg mt-gutter-md">Revenue (EGP)</h2>
+    <div id="rev-cards" class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md"></div>
+    <p class="text-body-md text-light-on-surface-variant">Net revenue = total paid − total refunded.</p>
+  </section>
+</main>
+
+<script src="api.js"></script>
+<script src="layout.js"></script>
+<script>
+(function () {
+  const N = window.NRRS;
+  const esc = N.ui.esc;
+  const num = v => Number(v || 0).toLocaleString('en-US');
+
+  function card(label, value, sub) {
+    return '<div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">' +
+      '<span class="text-label-md text-light-on-surface-variant">' + esc(label) + '</span>' +
+      '<span class="font-headline text-headline-lg">' + esc(value) + '</span>' +
+      (sub ? '<span class="text-body-md text-light-on-surface-variant">' + esc(sub) + '</span>' : '') + '</div>';
+  }
+  function badgeCard(label, value, k) {
+    return '<div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">' +
+      '<span class="inline-flex w-fit items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full border text-label-md bg-status-' + k + ' text-on-status-' + k + ' border-status-' + k + '-border/30">' +
+      '<span class="w-1.5 h-1.5 rounded-full bg-on-status-' + k + '"></span>' + esc(label) + '</span>' +
+      '<span class="font-headline text-headline-lg">' + esc(value) + '</span></div>';
+  }
+  const first = j => (j && Array.isArray(j.items)) ? (j.items[0] || {}) : (j || {});
+  const dateOnly = v => v ? N.fmt.date(v) : '-';
+
+  async function load() {
+    const st = document.getElementById('state');
+    document.getElementById('sys').className = 'hidden';
+    document.getElementById('bk').className = 'hidden';
+    N.ui.loading(st);
+    try {
+      const res = await Promise.all([N.api.dashboard(), N.api.reports()]);
+      const d = first(res[0]), r = first(res[1]);
+      st.innerHTML = '';
+      document.getElementById('sys-cards').innerHTML =
+        card('Stations', num(d.active_stations) + ' / ' + num(d.total_stations), 'active / total') +
+        card('Trains', num(d.trains), num(d.train_types) + ' train types') +
+        card('Trips', num(d.trips), dateOnly(d.first_service_date) + ' → ' + dateOnly(d.last_service_date)) +
+        card('Seats', num(d.total_seats), num(d.routes) + ' route');
+      document.getElementById('bk-cards').innerHTML =
+        card('Total bookings', num(r.total_bookings)) +
+        badgeCard('Pending', num(r.pending), 'pending') +
+        badgeCard('Confirmed', num(r.confirmed), 'confirmed') +
+        badgeCard('Cancelled', num(r.cancelled), 'cancelled');
+      document.getElementById('rev-cards').innerHTML =
+        card('Total paid', num(r.total_paid)) +
+        card('Total refunded', num(r.total_refunded)) +
+        card('Net revenue', num(r.net_revenue));
+      document.getElementById('sys').className = 'flex flex-col gap-gutter-md';
+      document.getElementById('bk').className = 'flex flex-col gap-gutter-md';
+    } catch (e) {
+      N.ui.error(st, e.message || 'Could not load the dashboard.', load);
+    }
+  }
+
+  document.getElementById('refresh').onclick = load;
+  N.renderHeader('dashboard');
+  load();
+})();
+</script>
+</body>
+</html>
