@@ -7,8 +7,8 @@
                { key: 'mybooks',  label: 'My bookings',  href: 'my-bookings.html', ready: true }],
     Employee: [{ key: 'bookings', label: 'Bookings',     href: 'bookings.html', ready: true }],
     Admin:    [{ key: 'dashboard',label: 'Dashboard',    href: 'dashboard.html', ready: true },
-               { key: 'stations', label: 'Stations',     href: 'stations.html', ready: false },
-               { key: 'trips',    label: 'Trips',        href: 'trips.html', ready: false }]
+               { key: 'stations', label: 'Stations',     href: 'stations.html', ready: true },
+               { key: 'trips',    label: 'Trips',        href: 'trips.html', ready: true }]
   };
   var BASE = 'inline-flex items-center px-gutter-md py-gutter-sm rounded font-label text-label-lg transition-colors duration-state-change ';
 
