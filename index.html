@@ -74,6 +74,9 @@
     border: 1px solid var(--line); border-radius: 8px;
   }
   select:disabled { opacity: 0.6; }
+  .field.swap { align-self: end; }
+  .field.swap .toggle { width: 100%; padding: 9px 10px; white-space: nowrap; }
+  .toggle:disabled { opacity: 0.6; cursor: not-allowed; }
   select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   #summary { margin: 18px 2px 10px; font-weight: 600; min-height: 1.6em; }
@@ -162,11 +165,13 @@
 <main class="wrap">
   <section class="search" aria-label="البحث عن رحلة">
     <div class="field"><label for="from">من</label><select id="from" disabled></select></div>
+    <div class="field swap"><button id="swap" type="button" class="toggle" disabled>⇄ عكس الاتجاه</button></div>
     <div class="field"><label for="to">إلى</label><select id="to" disabled></select></div>
     <div class="field"><label for="date">التاريخ</label><select id="date" disabled></select></div>
     <div class="field"><label for="type">نوع القطار</label><select id="type" disabled></select></div>
   </section>
 
+  <p id="dirnote" class="note"></p>
   <p id="summary" role="status"></p>
   <div id="results"></div>
 
@@ -277,11 +282,30 @@
   }
 
   function setControls(enabled) {
-    for (const id of ['from', 'to', 'date', 'type']) $(id).disabled = !enabled;
+    for (const id of ['from', 'swap', 'to', 'date', 'type']) $(id).disabled = !enabled;
   }
 
   function fillSelect(id, pairs) {
     $(id).replaceChildren(...pairs.map(([value, text]) => new Option(text, String(value))));
+  }
+
+  function oneWayText() {
+    return 'الرحلات المتاحة تسير في اتجاه واحد فقط: من ' + state.names.get(state.order[0]) +
+      ' نحو ' + state.names.get(state.order[state.order.length - 1]) + '.';
+  }
+
+  // قائمة «إلى» تعرض فقط المحطات التي تأتي بعد محطة «من» على الخط.
+  function rebuildTo(preferredId) {
+    const toSel = $('to');
+    const ids = state.order.slice(state.order.indexOf(Number($('from').value)) + 1);
+    if (ids.length === 0) {
+      toSel.replaceChildren(new Option('لا توجد محطات بعد هذه المحطة', ''));
+      toSel.disabled = true;
+      return;
+    }
+    fillSelect('to', ids.map((id) => [id, state.names.get(id)]));
+    toSel.disabled = false;
+    toSel.value = String(ids.includes(preferredId) ? preferredId : ids[ids.length - 1]);
   }
 
   function errorWithRetry(message, retry) {
@@ -401,6 +425,10 @@
     const firstId = state.order[0];
     const lastId = state.order[state.order.length - 1];
 
+    if (state.order.indexOf(fromId) === state.order.length - 1) {
+      summary.textContent = 'محطة ' + state.names.get(fromId) + ' هي آخر محطة على الخط، ولا توجد رحلات منها. ' + oneWayText();
+      return;
+    }
     if (fromId === toId) {
       summary.textContent = 'اختر محطتين مختلفتين.';
       return;
@@ -464,9 +492,9 @@
 
       const stationPairs = state.order.map((id) => [id, state.names.get(id)]);
       fillSelect('from', stationPairs);
-      fillSelect('to', stationPairs);
       $('from').value = String(state.order[0]);
-      $('to').value = String(state.order[state.order.length - 1]);
+      rebuildTo(state.order[state.order.length - 1]);
+      $('dirnote').textContent = oneWayText();
 
       const dates = [...new Set(trips.map((t) => t.service_date.slice(0, 10)))].sort();
       fillSelect('date', dates.map((d) => [d, fmtDateKey(d)]));
@@ -486,7 +514,25 @@
     }
   }
 
-  for (const id of ['from', 'to', 'date', 'type']) $(id).addEventListener('change', runSearch);
+  $('from').addEventListener('change', () => { rebuildTo(Number($('to').value)); runSearch(); });
+  for (const id of ['to', 'date', 'type']) $(id).addEventListener('change', runSearch);
+
+  // عكس الاتجاه: يُطبَّق فقط إذا كان الاتجاه المعكوس موجوداً في الرحلات، وإلا نشرح السبب.
+  $('swap').addEventListener('click', () => {
+    const f = Number($('from').value), t = Number($('to').value);
+    const fi = state.order.indexOf(f), ti = state.order.indexOf(t);
+    if (ti >= 0 && ti < fi) {
+      $('from').value = String(t);
+      rebuildTo(f);
+      runSearch();
+      return;
+    }
+    state.token++;
+    $('results').replaceChildren();
+    $('summary').textContent = (ti >= 0
+      ? 'لا توجد رحلات من ' + state.names.get(t) + ' إلى ' + state.names.get(f) + '. '
+      : 'لا توجد رحلات في الاتجاه العكسي. ') + oneWayText();
+  });
   init();
 })();
 </script>
