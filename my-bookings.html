@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — My bookings</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="theme.js"></script>
+  <script src="api.js"></script>
+  <script src="layout.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header"></div>
+  <main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+    <section class="flex flex-wrap items-end justify-between gap-gutter-md">
+      <div>
+        <h1 class="font-headline text-headline-lg">My bookings</h1>
+        <p id="subtitle" class="text-body-md text-light-on-surface-variant">Your reservations and their current status.</p>
+      </div>
+      <div id="chips" class="flex flex-wrap gap-gutter-sm" role="group" aria-label="Filter by status"></div>
+    </section>
+    <section id="list" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden"></section>
+    <p class="text-body-sm text-light-on-surface-variant">Demo: this page shows the bookings of the fixed demo passenger. An employee confirms the payment; a pending booking is not a ticket yet.</p>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+  var DEMO_USER_ID = 1; // fixed demo identity (no login in this demo)
+  var esc = NRRS.ui.esc;
+  var $ = function (id) { return document.getElementById(id); };
+  NRRS.renderHeader('mybooks');
+
+  var S = { rows: [], filter: 'ALL' };
+  var FILTERS = [['ALL', 'All'], ['PENDING', 'Pending'], ['CONFIRMED', 'Confirmed'], ['CANCELLED', 'Cancelled']];
+
+  var BADGE = {
+    PENDING:   ['bg-status-pending text-on-status-pending border-status-pending-border/30', 'bg-on-status-pending'],
+    CONFIRMED: ['bg-status-confirmed text-on-status-confirmed border-status-confirmed-border/30', 'bg-on-status-confirmed'],
+    CANCELLED: ['bg-status-cancelled text-on-status-cancelled border-status-cancelled-border/30', 'bg-on-status-cancelled']
+  };
+  var NEUTRAL = ['bg-light-surface-container text-light-on-surface-variant border-light-outline-variant', 'bg-light-outline'];
+
+  function pretty(s) {
+    return String(s || '').toLowerCase().split('_').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+  }
+  function badge(status) {
+    var b = BADGE[status] || NEUTRAL;
+    return '<span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full border text-label-md ' + b[0] + '">' +
+           '<span class="w-1.5 h-1.5 rounded-full ' + b[1] + '"></span>' + esc(pretty(status)) + '</span>';
+  }
+  function num(n) { return (n === null || n === undefined) ? '—' : Number(n).toLocaleString('en-US'); }
+
+  function renderChips() {
+    $('chips').innerHTML = FILTERS.map(function (f) {
+      var n = f[0] === 'ALL' ? S.rows.length : S.rows.filter(function (r) { return r.booking_status === f[0]; }).length;
+      var on = S.filter === f[0];
+      var cls = on ? 'bg-light-primary text-light-on-primary border-light-primary'
+                   : 'bg-light-surface-container-lowest text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-low hover:text-light-on-surface';
+      return '<button type="button" data-f="' + f[0] + '" class="px-gutter-md py-gutter-xs rounded-full border text-label-md transition-colors duration-state-change ' + cls + '"' +
+             (on ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + f[1] + ' (' + n + ')</button>';
+    }).join('');
+  }
+
+  function renderList() {
+    var rows = S.filter === 'ALL' ? S.rows : S.rows.filter(function (r) { return r.booking_status === S.filter; });
+    if (!rows.length) {
+      $('list').innerHTML = '<div class="p-gutter-xl flex flex-col items-center gap-gutter-md text-center">' +
+        '<span class="material-symbols-outlined text-headline-lg text-light-outline">confirmation_number</span>' +
+        '<p class="text-body-md text-light-on-surface-variant">' + (S.rows.length ? 'No bookings with this status.' : 'You have no bookings yet.') + '</p>' +
+        '<a href="index.html" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg">Search trips</a></div>';
+      return;
+    }
+    var body = rows.map(function (r) {
+      var refunded = Number(r.refunded_amount) > 0 ? '<div class="text-label-md text-light-on-surface-variant">Refunded ' + num(r.refunded_amount) + '</div>' : '';
+      return '<tr class="hover:bg-light-surface-container-low/50">' +
+        '<td class="px-gutter-md py-gutter-md font-mono text-mono-sm text-light-primary whitespace-nowrap">' + esc(r.booking_reference) + '</td>' +
+        '<td class="px-gutter-md py-gutter-md text-body-md whitespace-nowrap">' + esc(r.train_number) + ' · ' + esc(r.train_name) + '</td>' +
+        '<td class="px-gutter-md py-gutter-md text-body-md whitespace-nowrap">' + esc(r.from_station) + ' <span class="text-light-outline">→</span> ' + esc(r.to_station) + '</td>' +
+        '<td class="px-gutter-md py-gutter-md text-body-md whitespace-nowrap">' + esc(NRRS.fmt.date(r.service_date)) + '</td>' +
+        '<td class="px-gutter-md py-gutter-md font-mono text-mono-sm whitespace-nowrap">Coach ' + esc(r.coach_number) + ' · ' + esc(r.seat_number) + '</td>' +
+        '<td class="px-gutter-md py-gutter-md text-right font-mono text-mono-sm whitespace-nowrap">' + num(r.total_amount) + refunded + '</td>' +
+        '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + badge(r.booking_status) + '</td></tr>';
+    }).join('');
+    $('list').innerHTML = '<div class="w-full overflow-x-auto"><table class="w-full min-w-[880px] text-left">' +
+      '<thead><tr class="bg-light-surface-container-low border-b border-light-outline-variant text-light-on-surface-variant text-label-md">' +
+      ['Reference', 'Train', 'From → To', 'Date', 'Seat', 'Amount (EGP)', 'Status'].map(function (h, i) {
+        return '<th class="px-gutter-md py-gutter-sm font-medium' + (i === 5 ? ' text-right' : '') + '">' + h + '</th>';
+      }).join('') + '</tr></thead>' +
+      '<tbody class="divide-y divide-light-outline-variant/60">' + body + '</tbody></table></div>';
+  }
+
+  $('chips').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    S.filter = b.dataset.f; renderChips(); renderList();
+  });
+
+  async function load() {
+    NRRS.ui.loading($('list'), 'Loading your bookings…');
+    try {
+      S.rows = await NRRS.getAll('/bookings?q=' + encodeURIComponent(JSON.stringify({ user_id: DEMO_USER_ID })));
+      var n = S.rows.length;
+      $('subtitle').textContent = n + (n === 1 ? ' booking' : ' bookings') + ' for the demo passenger, newest first.';
+      renderChips(); renderList();
+    } catch (e) { NRRS.ui.error($('list'), e.message, load); }
+  }
+  load();
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
   // ready:false = page not built yet (shown disabled)
   var NAV = {
     Citizen:  [{ key: 'search',   label: 'Search trips', href: 'index.html', ready: true },
-               { key: 'mybooks',  label: 'My bookings',  href: 'my-bookings.html', ready: false }],
+               { key: 'mybooks',  label: 'My bookings',  href: 'my-bookings.html', ready: true }],
     Employee: [{ key: 'bookings', label: 'Bookings',     href: 'bookings.html', ready: false }],
     Admin:    [{ key: 'dashboard',label: 'Dashboard',    href: 'dashboard.html', ready: false },
                { key: 'stations', label: 'Stations',     href: 'stations.html', ready: false },

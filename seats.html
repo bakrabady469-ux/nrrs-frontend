@@ -130,7 +130,8 @@
           '<div><dt class="text-label-md text-light-on-surface-variant">Status</dt><dd><span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-status-pending text-on-status-pending border border-status-pending-border/30 text-label-md"><span class="w-1.5 h-1.5 rounded-full bg-on-status-pending"></span>' + esc(pretty(d.status)) + '</span></dd></div>' +
         '</dl>' +
         '<p class="text-body-sm text-light-on-surface-variant">The booking stays pending until an employee records the payment.</p>' +
-        '<button id="again" type="button" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg">Book another seat</button>' +
+        '<a href="my-bookings.html" class="text-center px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg">View my bookings</a>' +
+        '<button id="again" type="button" class="px-gutter-md py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-primary text-label-lg">Book another seat</button>' +
         '<a href="index.html" class="text-center text-label-lg text-light-primary">Back to search</a>' +
         '</div>';
       $('again').addEventListener('click', function () { S.done = null; S.sel = null; S.msg = ''; load(); });
