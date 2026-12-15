@@ -167,6 +167,25 @@
 </style>
 </head>
 <body>
+<script>
+// بوابة الصفحة: البحث والحجز للمواطن فقط. بلا دخول -> صفحة الدخول، موظف/مدير -> صفحته.
+(() => {
+  const KEY = 'nrrs_session';
+  let s = null;
+  for (const store of ['localStorage', 'sessionStorage']) {
+    try {
+      const v = JSON.parse(window[store].getItem(KEY) || 'null');
+      if (v && Number(v.user_id) > 0 && v.role) { s = v; break; }
+    } catch (e) { /* التخزين محجوب */ }
+  }
+  const HOME = { Employee: 'bookings.html', Admin: 'dashboard.html' };
+  if (!s || s.role !== 'Citizen') {
+    window.__nrrsBlocked = true;
+    document.documentElement.style.visibility = 'hidden';
+    location.replace(s ? (HOME[s.role] || 'login.html') : 'login.html?next=index.html');
+  }
+})();
+</script>
 <header class="top">
   <div class="wrap">
     <h1>النظام القومي لحجز القطارات</h1>
@@ -222,7 +241,7 @@
   const out = mk('button', { type: 'button' }, 'خروج');
   out.addEventListener('click', () => {
     for (const st of ['localStorage', 'sessionStorage']) { try { window[st].removeItem(KEY); } catch (e) { /* ignore */ } }
-    location.reload();
+    location.href = 'login.html';
   });
   box.append(out);
 })();
@@ -231,6 +250,7 @@
 <script>
 (() => {
   'use strict';
+  if (window.__nrrsBlocked) return; // الحارس حوّل الزائر، لا نحمّل بيانات
 
   // عنوان الـ API (ORDS) الذي أنشأناه
   const API = 'https://oracleapex.com/ords/abobakr/nrrs';
