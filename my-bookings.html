@@ -97,7 +97,7 @@
         '<td class="px-gutter-md py-gutter-md font-mono text-mono-sm whitespace-nowrap">Coach ' + esc(r.coach_number) + ' · ' + esc(r.seat_number) + '</td>' +
         '<td class="px-gutter-md py-gutter-md text-right font-mono text-mono-sm whitespace-nowrap">' + num(r.total_amount) + refunded + '</td>' +
         '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + badge(r.booking_status) + '</td>' +
-        '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + (r.booking_status === 'PENDING' && !(Number(r.paid_amount) > 0) ? '<button type="button" data-pay="' + esc(r.booking_id) + '" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-label-md">Pay now</button>' : '') + '</td></tr>';
+        '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + (r.booking_status === 'PENDING' && !(Number(r.paid_amount) > 0) ? '<button type="button" data-pay="' + esc(r.booking_id) + '" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-label-md">Pay now</button>' : '') + (r.booking_status === 'CONFIRMED' ? '<a href="ticket.html?id=' + encodeURIComponent(r.booking_id) + '" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-label-md">View ticket</a>' : '') + '</td></tr>';
     }).join('');
     $('list').innerHTML = '<div class="w-full overflow-x-auto"><table class="w-full min-w-[880px] text-left">' +
       '<thead><tr class="bg-light-surface-container-low border-b border-light-outline-variant text-light-on-surface-variant text-label-md">' +

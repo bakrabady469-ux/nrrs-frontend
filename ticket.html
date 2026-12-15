@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — Ticket</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="theme.js"></script>
+  <script src="api.js"></script>
+  <script src="layout.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>@media print { #app-header, .no-print { display: none !important; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header"></div>
+  <main class="max-w-2xl mx-auto px-gutter-md py-gutter-lg flex flex-col gap-gutter-lg">
+    <div id="box" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden"></div>
+    <div class="no-print flex justify-between">
+      <a href="my-bookings.html" class="px-gutter-md py-gutter-sm rounded border border-light-outline-variant text-label-lg">Back</a>
+      <button id="print" type="button" disabled class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg disabled:opacity-45">Print / Save as PDF</button>
+    </div>
+  </main>
+<script>
+(function () {
+  'use strict';
+  if (!NRRS.renderHeader('mybooks')) return;
+  var esc = NRRS.ui.esc, box = document.getElementById('box'), btn = document.getElementById('print');
+  var id = new URLSearchParams(location.search).get('id');
+  btn.addEventListener('click', function () { window.print(); });
+  function v(x) { return esc(x === null || x === undefined || x === '' ? '—' : x); }
+  function f(label, value) {
+    return '<div><div class="text-label-md text-light-on-surface-variant">' + label + '</div><div class="text-title-md" dir="auto">' + v(value) + '</div></div>';
+  }
+  async function load() {
+    btn.disabled = true;
+    if (!/^\d+$/.test(id || '')) { NRRS.ui.error(box, 'Invalid ticket link.'); return; }
+    NRRS.ui.loading(box, 'Loading your ticket…');
+    try {
+      var t = await NRRS.post('/bookings/' + id + '/ticket', { user_id: NRRS.auth.session().user_id });
+      box.innerHTML = '<div class="bg-light-primary text-light-on-primary p-gutter-lg"><div class="font-headline text-headline-md">Egyptian Railways · Ticket</div><div class="font-mono text-mono-sm">' + v(t.reference) + '</div></div>' +
+        '<div class="p-gutter-lg grid grid-cols-2 gap-gutter-md">' +
+        f('Passenger', t.name) + f('National ID', t.national_id) +
+        f('From', t.from_station) + f('To', t.to_station) +
+        f('Departure', t.departure) + f('Arrival', t.arrival) +
+        f('Train', [t.train_number, t.train_name].filter(Boolean).join(' · ')) + f('Price', t.amount + ' EGP') +
+        f('Coach', t.coach_number) + f('Seat', t.seat_number) + '</div>' +
+        '<div class="p-gutter-lg border-t border-dashed border-light-outline-variant flex flex-col items-center gap-gutter-sm"><div id="qr" class="bg-white p-2"></div><div class="text-body-sm text-light-on-surface-variant">Academic demo ticket, not valid for travel.</div></div>';
+      var txt = ['NRRS DEMO TICKET', 'Ref: ' + t.reference, 'Train: ' + t.train_number, 'Coach: ' + t.coach_number, 'Seat: ' + t.seat_number].join('\n');
+      if (window.QRCode) new QRCode(document.getElementById('qr'), { text: txt, width: 160, height: 160 });
+      else document.getElementById('qr').textContent = 'QR could not load. Check the internet and refresh.';
+      btn.disabled = false;
+    } catch (e) { NRRS.ui.error(box, e.message, load); }
+  }
+  load();
+})();
+</script>
+</body>
+</html>
