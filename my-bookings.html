@@ -11,6 +11,22 @@
 </head>
 <body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
   <div id="app-header"></div>
+  <div id="pay" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/40 p-gutter-md" role="dialog" aria-modal="true">
+    <div class="w-full max-w-sm bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+      <h2 class="font-headline text-title-lg">Card payment</h2>
+      <p class="text-body-sm text-light-on-surface-variant">Demo payment, no real charge. Never enter a real card or PIN. Test card: 4242 4242 4242 4242</p>
+      <p id="pay-info" class="text-body-md"></p>
+      <label class="text-label-md flex flex-col gap-gutter-xs">Card number
+        <input id="pay-card" inputmode="numeric" autocomplete="off" maxlength="19" placeholder="4242 4242 4242 4242" class="rounded border-light-outline-variant font-mono"></label>
+      <label class="text-label-md flex flex-col gap-gutter-xs">Card PIN (any 4 digits)
+        <input id="pay-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" placeholder="1234" class="rounded border-light-outline-variant font-mono"></label>
+      <p id="pay-msg" class="text-body-sm text-light-error" aria-live="polite"></p>
+      <div class="flex justify-end gap-gutter-sm">
+        <button id="pay-close" type="button" class="px-gutter-md py-gutter-sm rounded border border-light-outline-variant text-label-lg">Close</button>
+        <button id="pay-ok" type="button" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg disabled:opacity-45 disabled:pointer-events-none">Pay</button>
+      </div>
+    </div>
+  </div>
   <main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
     <section class="flex flex-wrap items-end justify-between gap-gutter-md">
       <div>
@@ -20,7 +36,7 @@
       <div id="chips" class="flex flex-wrap gap-gutter-sm" role="group" aria-label="Filter by status"></div>
     </section>
     <section id="list" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden"></section>
-    <p class="text-body-sm text-light-on-surface-variant">Demo: an employee confirms the payment; a pending booking is not a ticket yet.</p>
+    <p class="text-body-sm text-light-on-surface-variant">Demo system: pay a pending booking with a test card (no real charge), or an employee can confirm a cash payment.</p>
   </main>
 
 <script>
@@ -80,11 +96,12 @@
         '<td class="px-gutter-md py-gutter-md text-body-md whitespace-nowrap">' + esc(NRRS.fmt.date(r.service_date)) + '</td>' +
         '<td class="px-gutter-md py-gutter-md font-mono text-mono-sm whitespace-nowrap">Coach ' + esc(r.coach_number) + ' · ' + esc(r.seat_number) + '</td>' +
         '<td class="px-gutter-md py-gutter-md text-right font-mono text-mono-sm whitespace-nowrap">' + num(r.total_amount) + refunded + '</td>' +
-        '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + badge(r.booking_status) + '</td></tr>';
+        '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + badge(r.booking_status) + '</td>' +
+        '<td class="px-gutter-md py-gutter-md whitespace-nowrap">' + (r.booking_status === 'PENDING' && !(Number(r.paid_amount) > 0) ? '<button type="button" data-pay="' + esc(r.booking_id) + '" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-label-md">Pay now</button>' : '') + '</td></tr>';
     }).join('');
     $('list').innerHTML = '<div class="w-full overflow-x-auto"><table class="w-full min-w-[880px] text-left">' +
       '<thead><tr class="bg-light-surface-container-low border-b border-light-outline-variant text-light-on-surface-variant text-label-md">' +
-      ['Reference', 'Train', 'From → To', 'Date', 'Seat', 'Amount (EGP)', 'Status'].map(function (h, i) {
+      ['Reference', 'Train', 'From → To', 'Date', 'Seat', 'Amount (EGP)', 'Status', ''].map(function (h, i) {
         return '<th class="px-gutter-md py-gutter-sm font-medium' + (i === 5 ? ' text-right' : '') + '">' + h + '</th>';
       }).join('') + '</tr></thead>' +
       '<tbody class="divide-y divide-light-outline-variant/60">' + body + '</tbody></table></div>';
@@ -93,6 +110,37 @@
   $('chips').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     S.filter = b.dataset.f; renderChips(); renderList();
+  });
+
+  var payId = null, busy = false;
+  function luhn(d) {
+    var t = 0;
+    for (var i = 0; i < d.length; i++) { var n = +d[d.length - 1 - i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } t += n; }
+    return t % 10 === 0;
+  }
+  function showPay(on) {
+    $('pay').classList.toggle('hidden', !on); $('pay').classList.toggle('flex', on);
+    $('pay-card').value = ''; $('pay-pin').value = ''; $('pay-msg').textContent = '';
+  }
+  $('list').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-pay]'); if (!b) return;
+    var r = S.rows.filter(function (x) { return String(x.booking_id) === b.dataset.pay; })[0]; if (!r) return;
+    payId = r.booking_id;
+    $('pay-info').textContent = r.booking_reference + ' · ' + num(r.total_amount) + ' EGP';
+    showPay(true);
+  });
+  $('pay-close').addEventListener('click', function () { if (!busy) showPay(false); });
+  $('pay-ok').addEventListener('click', async function () {
+    if (busy) return;
+    var d = $('pay-card').value.replace(/[\s-]/g, ''), m = $('pay-msg');
+    if (!/^\d{16}$/.test(d) || !luhn(d)) { m.textContent = 'Enter a valid test card number, e.g. 4242 4242 4242 4242'; return; }
+    if (!/^\d{4}$/.test($('pay-pin').value)) { m.textContent = 'The PIN must be 4 digits.'; return; }
+    busy = true; this.disabled = true; m.textContent = 'Processing…';
+    try {
+      await NRRS.post('/bookings/' + payId + '/pay', { user_id: SESSION.user_id, card_last4: d.slice(-4) });
+      showPay(false); load();
+    } catch (e) { m.textContent = e.message; }
+    finally { busy = false; this.disabled = false; }
   });
 
   async function load() {
