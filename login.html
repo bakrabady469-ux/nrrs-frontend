@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NRRS — Sign in</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+<script src="theme.js"></script>
+<script src="api.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+<header class="bg-light-surface-container-lowest border-b border-light-outline-variant">
+  <div class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin h-16 flex items-center gap-gutter-sm">
+    <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-light-primary text-light-on-primary"><span class="material-symbols-outlined text-title-lg">train</span></span>
+    <span class="flex flex-col"><span class="font-headline text-title-lg text-light-on-surface leading-none">NRRS</span>
+      <span class="font-label text-label-md text-light-on-surface-variant">Egyptian Railways</span></span>
+  </div>
+</header>
+
+<main class="max-w-xl mx-auto px-gutter-md py-gutter-xl flex flex-col gap-gutter-lg">
+  <div>
+    <h1 class="font-headline text-headline-lg">Sign in</h1>
+    <p class="text-body-md text-light-on-surface-variant">Pick your account type. Citizens can also create a new account.</p>
+  </div>
+
+  <div id="banner" class="hidden p-gutter-md rounded-md border border-light-outline-variant bg-light-surface-container-low text-body-md"></div>
+
+  <section id="already" class="hidden flex-col gap-gutter-md p-gutter-md rounded-md border border-light-outline-variant bg-light-surface-container-lowest"></section>
+
+  <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md">
+    <div class="p-gutter-md border-b border-light-outline-variant flex flex-wrap gap-gutter-sm" role="group" aria-label="Account type">
+      <button type="button" data-tab="Citizen">Citizen</button>
+      <button type="button" data-tab="Employee">Employee</button>
+      <button type="button" data-tab="Admin">Admin</button>
+    </div>
+
+    <form id="form" class="p-gutter-lg flex flex-col gap-gutter-md" novalidate>
+      <div id="mode-row" class="flex gap-gutter-lg">
+        <button type="button" data-mode="login">Log in</button>
+        <button type="button" data-mode="register">Create account</button>
+      </div>
+
+      <div id="name-field" class="hidden flex-col gap-gutter-xs">
+        <label for="f-name" class="text-label-lg">Full name</label>
+        <input id="f-name" type="text" dir="auto" autocomplete="name" maxlength="100"
+               class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest text-body-md px-gutter-md py-gutter-sm">
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <label id="id-label" for="f-id" class="text-label-lg">Username</label>
+        <input id="f-id" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100"
+               class="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest text-body-md px-gutter-md py-gutter-sm">
+        <p id="id-hint" class="text-body-sm text-light-on-surface-variant"></p>
+      </div>
+
+      <div id="err" role="alert" class="hidden p-gutter-md rounded bg-light-error-container text-light-on-error-container text-body-sm"></div>
+
+      <button id="submit" type="submit"
+              class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg hover:bg-light-primary-container disabled:opacity-60 disabled:cursor-wait">Log in</button>
+    </form>
+  </section>
+
+  <section class="flex flex-col gap-gutter-md">
+    <div>
+      <h2 class="font-title text-title-lg">Demo accounts</h2>
+      <p class="text-body-md text-light-on-surface-variant">One click, nothing to type.</p>
+    </div>
+    <div id="quick" class="grid sm:grid-cols-3 gap-gutter-md"></div>
+  </section>
+
+  <p class="text-body-sm text-light-on-surface-variant">Demo-level sign-in: there is no password, so anyone who knows a username or employee code can sign in. Please do not enter real personal data.</p>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var N = window.NRRS, esc = N.ui.esc;
+  var $ = function (id) { return document.getElementById(id); };
+  var next = new URLSearchParams(location.search).get('next');
+  var S = { role: 'Citizen', mode: 'login', busy: false, quickBusy: -1 };
+
+  var CFG = {
+    Citizen:  { label: 'Username', ph: 'e.g. test_passenger_001', hint: 'The username of your citizen account.' },
+    Employee: { label: 'Employee code or ID', ph: 'e.g. TEST-EMP-001', hint: 'Your employee code (TEST-EMP-001 to TEST-EMP-020) or your numeric employee ID.' },
+    Admin:    { label: 'Admin username', ph: 'e.g. demo_admin', hint: 'The administrator username.' }
+  };
+  var QUICK = [
+    { role: 'Citizen',  id: 'test_passenger_001', note: 'Owns the sample bookings' },
+    { role: 'Employee', id: 'TEST-EMP-001',       note: 'Confirms and cancels bookings' },
+    { role: 'Admin',    id: 'demo_admin',         note: 'Dashboard and reports' }
+  ];
+
+  var TAB_BASE = 'px-gutter-md py-gutter-xs rounded-full border text-label-lg transition-colors duration-state-change';
+  var TAB_ON = 'bg-light-primary text-light-on-primary border-light-primary';
+  var TAB_OFF = 'bg-light-surface-container-lowest text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-low';
+  var MODE_BASE = 'pb-gutter-xs border-b-2 text-label-lg';
+  var MODE_ON = 'text-light-primary border-light-primary';
+  var MODE_OFF = 'text-light-on-surface-variant border-transparent hover:text-light-on-surface';
+  var LINK_BTN = 'px-gutter-md py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-primary text-label-lg hover:bg-light-surface-container-low';
+  var PRIMARY = 'px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary text-label-lg hover:bg-light-primary-container';
+
+  function isRegister() { return S.role === 'Citizen' && S.mode === 'register'; }
+  function submitText() { return isRegister() ? 'Create account' : 'Log in'; }
+
+  function showError(msg) { var e = $('err'); e.textContent = msg; e.classList.remove('hidden'); e.classList.add('flex'); }
+  function clearError() { var e = $('err'); e.textContent = ''; e.classList.add('hidden'); e.classList.remove('flex'); }
+
+  function apply() {
+    var reg = isRegister(), c = CFG[S.role];
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
+      var on = b.dataset.tab === S.role;
+      b.className = TAB_BASE + ' ' + (on ? TAB_ON : TAB_OFF);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var modeRow = $('mode-row');
+    modeRow.classList.toggle('hidden', S.role !== 'Citizen');
+    modeRow.classList.toggle('flex', S.role === 'Citizen');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-mode]'), function (b) {
+      var on = b.dataset.mode === S.mode;
+      b.className = MODE_BASE + ' ' + (on ? MODE_ON : MODE_OFF);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('name-field').classList.toggle('hidden', !reg);
+    $('name-field').classList.toggle('flex', reg);
+    $('id-label').textContent = reg ? 'Choose a username' : c.label;
+    $('f-id').placeholder = reg ? 'e.g. ahmed.ali' : c.ph;
+    $('id-hint').textContent = reg ? 'Letters, numbers and _ . - only, 3 to 30 characters. It is saved in lowercase.' : c.hint;
+    if (!S.busy) $('submit').textContent = submitText();
+    clearError();
+  }
+
+  function setBusy(b, quickIdx) {
+    S.busy = b; S.quickBusy = b && quickIdx !== undefined ? quickIdx : -1;
+    $('submit').disabled = b;
+    $('submit').textContent = b && S.quickBusy < 0 ? 'Please wait…' : submitText();
+    renderQuick();
+  }
+
+  function renderQuick() {
+    $('quick').innerHTML = QUICK.map(function (q, i) {
+      return '<button type="button" data-quick="' + i + '"' + (S.busy ? ' disabled' : '') +
+        ' class="flex flex-col items-start gap-gutter-xs text-left p-gutter-md rounded-md border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low disabled:opacity-60 disabled:cursor-wait">' +
+        '<span class="font-title text-title-md">' + esc(q.role) + '</span>' +
+        '<span class="font-mono text-mono-sm text-light-primary break-all">' + esc(q.id) + '</span>' +
+        '<span class="text-label-md text-light-on-surface-variant">' + (S.quickBusy === i ? 'Signing in…' : esc(q.note)) + '</span></button>';
+    }).join('');
+  }
+
+  function explain(e) {
+    var m = e && e.message ? e.message : 'Something went wrong. Please try again.';
+    if (e && e.status === 401) return m + ' Check the details and make sure the right account type is selected.';
+    if (e && e.status === 409) return m + ' Choose another username, or log in if it is yours.';
+    return m;
+  }
+
+  async function run(fn) {
+    clearError();
+    try {
+      var s = await fn();
+      location.replace(N.auth.landing(s.role, next));
+    } catch (e) {
+      showError(explain(e));
+      setBusy(false);
+    }
+  }
+
+  function submit(ev) {
+    ev.preventDefault();
+    if (S.busy) return;
+    var id = $('f-id').value.trim();
+    if (isRegister()) {
+      var name = $('f-name').value.trim().replace(/\s+/g, ' ');
+      id = id.toLowerCase();
+      if (name.length < 2 || name.length > 100) return showError('Enter your full name (2 to 100 characters).');
+      if (!/^[a-z0-9_.-]{3,30}$/.test(id)) return showError('The username must be 3 to 30 characters: letters, numbers, _ . -');
+      setBusy(true);
+      return run(function () { return N.auth.register(name, id); });
+    }
+    if (!id) return showError('Enter your ' + CFG[S.role].label.toLowerCase() + '.');
+    id = S.role === 'Employee' ? (/^\d+$/.test(id) ? id : id.toUpperCase()) : id.toLowerCase();
+    setBusy(true);
+    run(function () { return N.auth.login(S.role, id); });
+  }
+
+  function renderBanner() {
+    var b = $('banner');
+    var show = !!next && !N.auth.session();
+    b.classList.toggle('hidden', !show);
+    if (show) b.textContent = 'Please sign in to continue to the page you asked for.';
+  }
+
+  function renderAlready() {
+    var s = N.auth.session(), box = $('already');
+    box.classList.toggle('hidden', !s);
+    box.classList.toggle('flex', !!s);
+    if (!s) return;
+    box.innerHTML =
+      '<p class="text-body-md">You are signed in as <b dir="auto">' + esc(s.name || s.username) + '</b> (' + esc(s.role) + ').</p>' +
+      '<div class="flex flex-wrap gap-gutter-sm">' +
+        '<a href="' + esc(N.auth.landing(s.role, next)) + '" class="' + PRIMARY + '">Continue</a>' +
+        '<button id="go-out" type="button" class="' + LINK_BTN + '">Log out</button></div>';
+    $('go-out').addEventListener('click', function () { N.auth.logout(); renderAlready(); renderBanner(); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-tab],[data-mode],[data-quick]');
+    if (!t || S.busy) return;
+    if (t.dataset.tab) { S.role = t.dataset.tab; S.mode = 'login'; $('f-id').value = ''; $('f-name').value = ''; apply(); }
+    else if (t.dataset.mode) { S.mode = t.dataset.mode; apply(); }
+    else if (t.dataset.quick !== undefined) {
+      var i = Number(t.dataset.quick), q = QUICK[i];
+      setBusy(true, i);
+      run(function () { return N.auth.login(q.role, q.id); });
+    }
+  });
+  $('form').addEventListener('submit', submit);
+
+  apply(); renderQuick(); renderBanner(); renderAlready();
+})();
+</script>
+</body>
+</html>

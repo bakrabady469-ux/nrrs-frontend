@@ -1,4 +1,4 @@
-/* NRRS shared API helper (demo: no auth, fixed demo identities live on the server). */
+/* NRRS shared API helper. Demo-level login: no password and no token (see NRRS.auth). */
 (function () {
   var API_BASE = 'https://oracleapex.com/ords/abobakr/nrrs';
   var TIMEOUT_MS = 20000; // free hosting can be slow (once 8.7 s)
@@ -6,6 +6,7 @@
   function friendly(status, body) {
     if (body && body.error) return body.error;
     if (status === 400) return 'Invalid request.';
+    if (status === 401) return 'Sign-in failed. Check your details and the selected account type.';
     if (status === 404) return 'Not found.';
     if (status === 409) return 'This action is not allowed in the current state (already taken / already processed).';
     return 'Server error (' + status + '). Please try again.';
@@ -62,10 +63,81 @@
                                                       hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   function safe(f, v) { if (!v) return '—'; var d = new Date(v); return isNaN(d) ? '—' : f.format(d); }
 
-  // ---- role (demo only, no login) ----
+  // ---- session (demo-level login: NO password, NO token; the server trusts what the client sends) ----
   var ROLES = ['Citizen', 'Employee', 'Admin'];
-  function getRole() { try { var r = localStorage.getItem('nrrs_role'); return ROLES.indexOf(r) >= 0 ? r : 'Citizen'; } catch (e) { return 'Citizen'; } }
-  function setRole(r) { try { localStorage.setItem('nrrs_role', r); } catch (e) {} }
+  var SESSION_KEY = 'nrrs_session';
+  var ROLE_MAP = { CITIZEN: 'Citizen', CUSTOMER: 'Citizen', EMPLOYEE: 'Employee', ADMIN: 'Admin' };
+  var HOME = { Citizen: 'index.html', Employee: 'bookings.html', Admin: 'dashboard.html' };
+  var PAGE_ROLE = { 'seats.html': 'Citizen', 'my-bookings.html': 'Citizen', 'bookings.html': 'Employee',
+                    'dashboard.html': 'Admin', 'stations.html': 'Admin', 'trips.html': 'Admin' };
+
+  function parseSession(raw) {
+    try {
+      var s = JSON.parse(raw || 'null');
+      if (s && Number(s.user_id) > 0 && ROLES.indexOf(s.role) >= 0) return s;
+    } catch (e) {}
+    return null;
+  }
+  function readSession() {
+    var s = null;
+    try { s = parseSession(localStorage.getItem(SESSION_KEY)); } catch (e) {}
+    if (!s) { try { s = parseSession(sessionStorage.getItem(SESSION_KEY)); } catch (e) {} }
+    return s;
+  }
+  function writeSession(s) {
+    var raw = JSON.stringify(s);
+    try { localStorage.setItem(SESSION_KEY, raw); } catch (e) {}
+    try { sessionStorage.setItem(SESSION_KEY, raw); } catch (e) {} // fallback if localStorage is blocked
+  }
+  function clearSession() {
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function getRole() { var s = readSession(); return s ? s.role : null; }
+  function uid() { var s = readSession(); return s ? s.user_id : undefined; }
+  function pageFile() { return location.pathname.split('/').pop() || 'index.html'; }
+
+  // Only same-site page names are accepted as a return address (blocks open redirects).
+  function safeNext(next, role) {
+    if (next && /^[A-Za-z0-9_-]+\.html(\?[A-Za-z0-9_=&.%-]*)?$/.test(next)) {
+      var f = next.split('?')[0], need = PAGE_ROLE[f];
+      if (f !== 'login.html' && (!need || need === role)) return next;
+    }
+    return HOME[role];
+  }
+  function finish(r, requested) {
+    var role = ROLE_MAP[String((r && r.role) || '').toUpperCase()] || requested;
+    var s = { user_id: Number(r && r.user_id), role: role,
+              name: String((r && (r.name || r.username)) || ''), username: String((r && r.username) || '') };
+    var err;
+    if (!(s.user_id > 0) || ROLES.indexOf(role) < 0) {
+      err = new Error('Unexpected reply from the server. Please try again.'); err.status = 0; throw err;
+    }
+    writeSession(s);
+    if (!readSession()) {
+      err = new Error('Your browser is blocking site storage, so the sign-in could not be saved. Allow site data for this site and try again.');
+      err.status = 0; throw err;
+    }
+    return s;
+  }
+  var auth = {
+    session: readSession,
+    login: async function (role, identifier) {
+      var r = await request('POST', '/auth/login', { role: String(role).toUpperCase(), identifier: String(identifier) });
+      return finish(r, role);
+    },
+    register: async function (fullName, username) {
+      var r = await request('POST', '/auth/register', { full_name: fullName, username: username });
+      return finish(r, 'Citizen');
+    },
+    logout: clearSession,
+    home: function (role) { return HOME[role]; },
+    landing: function (role, next) { return safeNext(next, role); }, // where to go after sign-in
+    requireLogin: function () {
+      document.documentElement.style.visibility = 'hidden';
+      location.replace('login.html?next=' + encodeURIComponent(pageFile() + location.search));
+    }
+  };
 
   // ---- tiny UI helpers for loading / error states ----
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
@@ -85,7 +157,7 @@
 
   window.NRRS = {
     API_BASE: API_BASE, ROLES: ROLES, ui: ui, items: items,
-    getRole: getRole, setRole: setRole,
+    getRole: getRole, auth: auth,
     get: function (p) { return request('GET', p); },
     getAll: getAll,
     post: function (p, b) { return request('POST', p, b); },
@@ -106,9 +178,10 @@
       bookings: function (userId) {
         return request('GET', '/bookings' + (userId ? '?q=' + encodeURIComponent(JSON.stringify({ user_id: userId })) : ''));
       },
-      createBooking: function (b) { return request('POST', '/bookings', b); },
-      confirmBooking: function (id) { return request('POST', '/bookings/' + id + '/confirm'); },
-      cancelBooking: function (id) { return request('POST', '/bookings/' + id + '/cancel'); }
+      // user_id = the signed-in user. The server ignores it until the handlers are updated (step 5), then uses it.
+      createBooking: function (b) { return request('POST', '/bookings', Object.assign({ user_id: uid() }, b)); },
+      confirmBooking: function (id) { return request('POST', '/bookings/' + id + '/confirm', { user_id: uid() }); },
+      cancelBooking: function (id) { return request('POST', '/bookings/' + id + '/cancel', { user_id: uid() }); }
     }
   };
 })();

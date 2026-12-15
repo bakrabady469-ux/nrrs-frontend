@@ -17,7 +17,7 @@
       <section id="picker" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md min-w-0"></section>
       <aside id="summary" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg lg:sticky lg:top-24"></aside>
     </div>
-    <p class="text-body-sm text-light-on-surface-variant">Demo: bookings are made for a fixed demo passenger, with no login. The final price is calculated by the server.</p>
+    <p class="text-body-sm text-light-on-surface-variant">Demo system. The final price is calculated by the server.</p>
   </main>
 
 <script>
@@ -25,7 +25,7 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var esc = NRRS.ui.esc;
-  NRRS.renderHeader('search');
+  if (!NRRS.renderHeader('search')) return; // login guard: citizens only
 
   // ---- URL params ----
   var q = new URLSearchParams(location.search);
@@ -174,7 +174,7 @@
     if (!S.sel || S.busy) return;
     S.busy = true; S.msg = ''; renderSummary();
     try {
-      var r = await NRRS.post('/bookings', { trip_id: tripId, from_order: fromO, to_order: toO, trip_seat_id: S.sel.trip_seat_id });
+      var r = await NRRS.api.createBooking({ trip_id: tripId, from_order: fromO, to_order: toO, trip_seat_id: S.sel.trip_seat_id });
       S.done = r; S.busy = false; renderSummary();
     } catch (e) {
       S.busy = false;

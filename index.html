@@ -152,6 +152,18 @@
   .stop-times { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   footer { margin: 28px 0 40px; color: var(--muted); font-size: 0.85rem; }
+
+  /* شريط الحساب (تسجيل الدخول / الخروج) */
+  .acct { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+  .acct a { color: var(--accent); font-weight: 600; text-decoration: none; }
+  .acct a:hover { text-decoration: underline; }
+  .acct a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .acct-name { color: var(--muted); }
+  .acct button {
+    background: none; border: 1px solid var(--line); color: var(--accent);
+    padding: 4px 12px; border-radius: 8px; font-weight: 600;
+  }
+  .acct button:hover { border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -159,6 +171,7 @@
   <div class="wrap">
     <h1>النظام القومي لحجز القطارات</h1>
     <span id="live" class="live" role="status">جارٍ الاتصال…</span>
+    <nav id="acct" class="acct" aria-label="الحساب"></nav>
   </div>
 </header>
 
@@ -181,6 +194,39 @@
 </main>
 
 <noscript><p class="wrap">تحتاج هذه الصفحة إلى تفعيل JavaScript.</p></noscript>
+
+<script>
+(() => {
+  'use strict';
+  // شريط الحساب: يقرأ الجلسة التي تحفظها login.html (لا يحتاج api.js). الصفحة نفسها تبقى عامة.
+  const box = document.getElementById('acct');
+  const KEY = 'nrrs_session';
+  let s = null;
+  for (const store of ['localStorage', 'sessionStorage']) {
+    try {
+      const v = JSON.parse(window[store].getItem(KEY) || 'null');
+      if (v && Number(v.user_id) > 0 && v.role) { s = v; break; }
+    } catch (e) { /* التخزين محجوب */ }
+  }
+  const mk = (tag, attrs, text) => {
+    const n = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => n.setAttribute(k, v));
+    if (text) n.textContent = text;
+    return n;
+  };
+  if (!s) { box.append(mk('a', { href: 'login.html?next=index.html' }, 'تسجيل الدخول')); return; }
+  const ROLE_AR = { Citizen: 'مواطن', Employee: 'موظف', Admin: 'مدير' };
+  const HOME = { Citizen: ['my-bookings.html', 'حجوزاتي'], Employee: ['bookings.html', 'إدارة الحجوزات'], Admin: ['dashboard.html', 'لوحة التحكم'] };
+  box.append(mk('span', { class: 'acct-name' }, (s.name || s.username || '') + ' · ' + (ROLE_AR[s.role] || s.role)));
+  if (HOME[s.role]) box.append(mk('a', { href: HOME[s.role][0] }, HOME[s.role][1]));
+  const out = mk('button', { type: 'button' }, 'خروج');
+  out.addEventListener('click', () => {
+    for (const st of ['localStorage', 'sessionStorage']) { try { window[st].removeItem(KEY); } catch (e) { /* ignore */ } }
+    location.reload();
+  });
+  box.append(out);
+})();
+</script>
 
 <script>
 (() => {

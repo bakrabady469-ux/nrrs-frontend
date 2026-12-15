@@ -20,9 +20,6 @@
   </div>
 
   <div id="msg" class="hidden text-body-md rounded-md border px-gutter-md py-gutter-sm"></div>
-  <div id="role-note" class="hidden text-body-md rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-gutter-sm text-light-on-surface-variant">
-    Switch the role (top right) to <b>Employee</b> to confirm or cancel bookings. Other roles can only view.
-  </div>
 
   <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-x-auto">
     <div id="list"></div>
@@ -90,9 +87,6 @@
   function renderList() {
     renderChips();
     const emp = isEmployee();
-    document.getElementById('role-note').className = emp
-      ? 'hidden'
-      : 'text-body-md rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-gutter-sm text-light-on-surface-variant';
     const shown = filter === 'ALL' ? rows : rows.filter(r => r.booking_status === filter);
     document.getElementById('subtitle').textContent = rows.length + ' bookings in the system, newest first.';
     if (!shown.length) {
@@ -186,10 +180,8 @@
     document.getElementById('dlg').classList.add('hidden');
     if (id) act('cancel', id);
   };
-  document.addEventListener('nrrs:rolechange', renderList);
 
-  N.renderHeader('bookings');
-  load();
+  if (N.renderHeader('bookings')) load(); // login guard: employees only
 })();
 </script>
 </body>

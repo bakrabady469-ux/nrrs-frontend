@@ -20,16 +20,16 @@
       <div id="chips" class="flex flex-wrap gap-gutter-sm" role="group" aria-label="Filter by status"></div>
     </section>
     <section id="list" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden"></section>
-    <p class="text-body-sm text-light-on-surface-variant">Demo: this page shows the bookings of the fixed demo passenger. An employee confirms the payment; a pending booking is not a ticket yet.</p>
+    <p class="text-body-sm text-light-on-surface-variant">Demo: an employee confirms the payment; a pending booking is not a ticket yet.</p>
   </main>
 
 <script>
 (function () {
   'use strict';
-  var DEMO_USER_ID = 1; // fixed demo identity (no login in this demo)
+  if (!NRRS.renderHeader('mybooks')) return; // login guard: citizens only
+  var SESSION = NRRS.auth.session();
   var esc = NRRS.ui.esc;
   var $ = function (id) { return document.getElementById(id); };
-  NRRS.renderHeader('mybooks');
 
   var S = { rows: [], filter: 'ALL' };
   var FILTERS = [['ALL', 'All'], ['PENDING', 'Pending'], ['CONFIRMED', 'Confirmed'], ['CANCELLED', 'Cancelled']];
@@ -98,9 +98,9 @@
   async function load() {
     NRRS.ui.loading($('list'), 'Loading your bookings…');
     try {
-      S.rows = await NRRS.getAll('/bookings?q=' + encodeURIComponent(JSON.stringify({ user_id: DEMO_USER_ID })));
+      S.rows = await NRRS.getAll('/bookings?q=' + encodeURIComponent(JSON.stringify({ user_id: SESSION.user_id })));
       var n = S.rows.length;
-      $('subtitle').textContent = n + (n === 1 ? ' booking' : ' bookings') + ' for the demo passenger, newest first.';
+      $('subtitle').textContent = n + (n === 1 ? ' booking' : ' bookings') + ' for ' + (SESSION.name || SESSION.username) + ', newest first.';
       renderChips(); renderList();
     } catch (e) { NRRS.ui.error($('list'), e.message, load); }
   }
