@@ -69,7 +69,7 @@
   var ROLE_MAP = { CITIZEN: 'Citizen', CUSTOMER: 'Citizen', EMPLOYEE: 'Employee', ADMIN: 'Admin' };
   var HOME = { Citizen: 'index.html', Employee: 'bookings.html', Admin: 'dashboard.html' };
   var PAGE_ROLE = { 'seats.html': 'Citizen', 'my-bookings.html': 'Citizen', 'bookings.html': 'Employee',
-                    'dashboard.html': 'Admin', 'stations.html': 'Admin', 'trips.html': 'Admin' };
+                    'dashboard.html': 'Admin', 'employees.html': 'Admin', 'stations.html': 'Admin', 'trips.html': 'Admin' };
 
   function parseSession(raw) {
     try {

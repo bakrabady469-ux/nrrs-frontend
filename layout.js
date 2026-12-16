@@ -9,12 +9,13 @@
                { key: 'mybooks',  label: 'My bookings',  href: 'my-bookings.html' }],
     Employee: [{ key: 'bookings', label: 'Bookings',     href: 'bookings.html' }],
     Admin:    [{ key: 'dashboard',label: 'Dashboard',    href: 'dashboard.html' },
+               { key: 'employees',label: 'Employees',    href: 'employees.html' },
                { key: 'stations', label: 'Stations',     href: 'stations.html' },
                { key: 'trips',    label: 'Trips',        href: 'trips.html' }]
   };
   // which role may open which page key (seats.html uses the 'search' key)
   var PAGE_ROLE = { search: 'Citizen', mybooks: 'Citizen', bookings: 'Employee',
-                    dashboard: 'Admin', stations: 'Admin', trips: 'Admin' };
+                    dashboard: 'Admin', employees: 'Admin', stations: 'Admin', trips: 'Admin' };
   var BASE = 'inline-flex items-center px-gutter-md py-gutter-sm rounded font-label text-label-lg transition-colors duration-state-change ';
   var BTN = 'inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-lg';
   var PRIMARY = 'inline-flex items-center px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-label-lg';

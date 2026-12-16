@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employees | NRRS</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+<script src="theme.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body min-h-screen">
+<div id="app-header"></div>
+<main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+  <div>
+    <h1 class="font-headline text-headline-lg">Employees</h1>
+    <p class="text-body-md text-light-on-surface-variant">Manage working hours, stations and status for all employees.
+      Shifts marked <b>Demo</b> are sample data created for this demonstration.</p>
+  </div>
+
+  <section id="kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md"></section>
+
+  <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+    <h2 class="font-headline text-title-lg">Employees per station</h2>
+    <div id="bars" class="flex flex-col gap-gutter-xs"></div>
+  </section>
+
+  <section class="flex flex-col gap-gutter-md">
+    <div class="flex flex-wrap gap-gutter-sm items-center">
+      <input id="f-q" type="search" placeholder="Search name or code" class="rounded border-light-outline-variant text-body-md">
+      <select id="f-station" class="rounded border-light-outline-variant text-body-md"></select>
+      <select id="f-status" class="rounded border-light-outline-variant text-body-md">
+        <option value="">All statuses</option><option>ACTIVE</option><option>INACTIVE</option><option>SUSPENDED</option>
+      </select>
+      <span id="f-count" class="text-label-md text-light-on-surface-variant"></span>
+    </div>
+    <div id="table-host" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-x-auto"></div>
+  </section>
+</main>
+
+<div id="dlg" class="hidden fixed inset-0 z-50 bg-black/40 items-center justify-center p-gutter-md">
+  <div class="bg-light-surface-container-lowest rounded-md border border-light-outline-variant w-full max-w-md p-gutter-lg flex flex-col gap-gutter-md" role="dialog" aria-modal="true">
+    <h2 id="dlg-title" class="font-headline text-title-lg"></h2>
+    <label class="flex flex-col gap-gutter-xs text-label-md">Station
+      <select id="d-station" class="rounded border-light-outline-variant text-body-md"></select></label>
+    <label class="flex flex-col gap-gutter-xs text-label-md">Status
+      <select id="d-status" class="rounded border-light-outline-variant text-body-md">
+        <option>ACTIVE</option><option>INACTIVE</option><option>SUSPENDED</option></select></label>
+    <div class="grid grid-cols-2 gap-gutter-sm">
+      <label class="flex flex-col gap-gutter-xs text-label-md">Shift start
+        <input id="d-start" type="time" class="rounded border-light-outline-variant text-body-md"></label>
+      <label class="flex flex-col gap-gutter-xs text-label-md">Shift end
+        <input id="d-end" type="time" class="rounded border-light-outline-variant text-body-md"></label>
+    </div>
+    <label class="flex flex-col gap-gutter-xs text-label-md">Working days per week
+      <select id="d-days" class="rounded border-light-outline-variant text-body-md"></select></label>
+    <p id="d-hint" class="text-body-sm text-light-on-surface-variant"></p>
+    <p id="d-err" class="hidden text-body-sm text-light-error"></p>
+    <div class="flex justify-end gap-gutter-sm">
+      <button id="d-cancel" type="button" class="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant text-label-md">Cancel</button>
+      <button id="d-save" type="button" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-45 disabled:pointer-events-none text-label-md">Save</button>
+    </div>
+  </div>
+</div>
+
+<script src="api.js"></script>
+<script src="layout.js"></script>
+<script>
+(function () {
+  var N = window.NRRS, esc = N.ui.esc;
+  if (!N.renderHeader('employees')) return;
+  var me = N.auth.session();
+  var DATA = { employees: [], stations: [] };
+  var editing = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function minutes(t) { var p = String(t).split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+  function hoursPerWeek(s, e, d) {
+    if (!/^\d\d:\d\d$/.test(s) || !/^\d\d:\d\d$/.test(e) || s === e) return null;
+    var a = minutes(s), b = minutes(e);
+    return Math.round(((b - a + (b <= a ? 1440 : 0)) / 60) * d * 10) / 10;
+  }
+  function badge(status) {
+    var s = status === 'ACTIVE' ? 'confirmed' : status === 'SUSPENDED' ? 'pending' : 'cancelled';
+    return '<span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full border text-label-md bg-status-' + s +
+      ' text-on-status-' + s + ' border-status-' + s + '-border/30"><span class="w-1.5 h-1.5 rounded-full bg-on-status-' + s + '"></span>' + esc(status) + '</span>';
+  }
+  function card(label, value) {
+    return '<div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md">' +
+      '<div class="text-label-md text-light-on-surface-variant">' + esc(label) + '</div>' +
+      '<div class="font-headline text-headline-md">' + esc(value) + '</div></div>';
+  }
+
+  function renderKpis() {
+    var e = DATA.employees, st = DATA.stations;
+    var active = e.filter(function (x) { return x.status === 'ACTIVE'; }).length;
+    var covered = st.filter(function (x) { return x.employees > 0; }).length;
+    var withShift = e.filter(function (x) { return x.weekly_hours !== null && x.weekly_hours !== undefined; });
+    var avg = withShift.length ? (withShift.reduce(function (a, x) { return a + Number(x.weekly_hours); }, 0) / withShift.length) : null;
+    $('kpis').innerHTML = card('Employees', e.length) + card('Active', active) +
+      card('Stations with staff', covered + ' / ' + st.length) +
+      card('Avg weekly hours', avg === null ? '—' : (Math.round(avg * 10) / 10) + ' h');
+  }
+
+  function renderBars() {
+    var st = DATA.stations.slice().sort(function (a, b) { return b.employees - a.employees || String(a.station_name).localeCompare(String(b.station_name)); });
+    var max = Math.max.apply(null, st.map(function (x) { return x.employees; }).concat([1]));
+    $('bars').innerHTML = st.map(function (x) {
+      var w = Math.round((x.employees / max) * 100);
+      return '<div class="flex items-center gap-gutter-sm text-body-sm">' +
+        '<span class="w-44 shrink-0 truncate ' + (x.employees ? '' : 'text-light-on-surface-variant') + '">' + esc(x.station_name) + '</span>' +
+        '<span class="flex-1 h-3 rounded bg-light-surface-container-low"><span class="block h-3 rounded bg-light-primary" style="width:' + w + '%"></span></span>' +
+        '<span class="w-6 text-right font-mono text-mono-sm">' + esc(x.employees) + '</span></div>';
+    }).join('');
+  }
+
+  function fillStationSelects() {
+    var opts = DATA.stations.map(function (x) { return '<option value="' + esc(x.station_id) + '">' + esc(x.station_name) + '</option>'; }).join('');
+    var cur = $('f-station').value;
+    $('f-station').innerHTML = '<option value="">All stations</option><option value="none">No station</option>' + opts;
+    $('f-station').value = cur;
+    $('d-station').innerHTML = '<option value="">(keep current)</option>' + opts;
+  }
+
+  function filtered() {
+    var q = $('f-q').value.trim().toLowerCase(), fs = $('f-station').value, fst = $('f-status').value;
+    return DATA.employees.filter(function (x) {
+      if (q && (String(x.full_name) + ' ' + String(x.employee_code)).toLowerCase().indexOf(q) < 0) return false;
+      if (fs === 'none' && x.station_id !== null && x.station_id !== undefined) return false;
+      if (fs && fs !== 'none' && String(x.station_id) !== fs) return false;
+      if (fst && x.status !== fst) return false;
+      return true;
+    });
+  }
+
+  function renderTable() {
+    var rows = filtered();
+    $('f-count').textContent = rows.length + ' of ' + DATA.employees.length;
+    if (!rows.length) {
+      $('table-host').innerHTML = '<div class="p-gutter-lg text-body-md text-light-on-surface-variant">No employees match the filters.</div>';
+      return;
+    }
+    var th = 'px-gutter-md py-gutter-sm text-label-md text-left whitespace-nowrap', td = 'px-gutter-md py-gutter-md whitespace-nowrap';
+    $('table-host').innerHTML = '<table class="w-full text-body-md"><thead class="bg-light-surface-container-low border-b border-light-outline-variant"><tr>' +
+      ['Code', 'Name', 'Station', 'Job', 'Shift', 'Days/wk', 'Hours/wk', 'Status', ''].map(function (h) { return '<th class="' + th + '">' + h + '</th>'; }).join('') +
+      '</tr></thead><tbody class="divide-y divide-light-outline-variant/60">' +
+      rows.map(function (x) {
+        var hasShift = x.shift_start !== null && x.shift_start !== undefined;
+        var shift = hasShift ? esc(x.shift_start) + ' – ' + esc(x.shift_end) + (x.is_demo ? ' <span class="ml-gutter-xs text-label-md text-light-on-surface-variant">(Demo)</span>' : '') : '<span class="text-light-on-surface-variant">Not set</span>';
+        return '<tr><td class="' + td + ' font-mono text-mono-sm text-light-primary">' + esc(x.employee_code) + '</td>' +
+          '<td class="' + td + '">' + esc(x.full_name) + '</td>' +
+          '<td class="' + td + '">' + (x.station_name ? esc(x.station_name) : '<span class="text-light-on-surface-variant">—</span>') + '</td>' +
+          '<td class="' + td + '">' + esc(x.job_title || '—') + '</td>' +
+          '<td class="' + td + '">' + shift + '</td>' +
+          '<td class="' + td + '">' + (hasShift ? esc(x.work_days) : '—') + '</td>' +
+          '<td class="' + td + '">' + (hasShift ? esc(x.weekly_hours) : '—') + '</td>' +
+          '<td class="' + td + '">' + badge(x.status) + '</td>' +
+          '<td class="' + td + '"><button type="button" data-edit="' + esc(x.employee_id) + '" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-label-md">Edit</button></td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function load() {
+    N.ui.loading($('table-host'), 'Loading employees…');
+    N.post('/admin/employees', { user_id: me.user_id }).then(function (d) {
+      DATA.employees = (d && d.employees) || [];
+      DATA.stations = (d && d.stations) || [];
+      fillStationSelects(); renderKpis(); renderBars(); renderTable();
+    }).catch(function (e) { N.ui.error($('table-host'), e.message, load); });
+  }
+
+  // ---- edit dialog ----
+  function updateHint() {
+    var h = hoursPerWeek($('d-start').value, $('d-end').value, Number($('d-days').value));
+    $('d-hint').textContent = h === null ? 'Choose a start and an end time (they must differ).' :
+      'About ' + h + ' working hours per week. An end time earlier than the start means the shift runs past midnight.';
+  }
+  function openDlg(emp) {
+    editing = emp;
+    $('dlg-title').textContent = 'Edit ' + emp.full_name + ' (' + emp.employee_code + ')';
+    $('d-station').value = '';
+    $('d-status').value = emp.status;
+    $('d-start').value = emp.shift_start || '08:00';
+    $('d-end').value = emp.shift_end || '16:00';
+    $('d-days').value = String(emp.work_days || 5);
+    $('d-status').disabled = false;
+    $('d-err').classList.add('hidden');
+    $('d-save').disabled = false;
+    $('dlg').classList.remove('hidden'); $('dlg').classList.add('flex');
+    updateHint();
+  }
+  function closeDlg() { $('dlg').classList.add('hidden'); $('dlg').classList.remove('flex'); editing = null; }
+
+  function save() {
+    if (!editing) return;
+    var body = { user_id: me.user_id, shift_start: $('d-start').value, shift_end: $('d-end').value,
+                 work_days: Number($('d-days').value), employment_status: $('d-status').value };
+    if ($('d-station').value) body.station_id = Number($('d-station').value);
+    var btn = $('d-save'); btn.disabled = true; btn.textContent = 'Saving…';
+    $('d-err').classList.add('hidden');
+    N.post('/admin/employees/' + encodeURIComponent(editing.employee_id) + '/shift', body).then(function () {
+      btn.textContent = 'Save'; closeDlg(); load();
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = 'Save';
+      $('d-err').textContent = e.message; $('d-err').classList.remove('hidden');
+    });
+  }
+
+  $('d-days').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(function (n) { return '<option value="' + n + '">' + n + '</option>'; }).join('');
+  ['d-start', 'd-end', 'd-days'].forEach(function (id) { $(id).addEventListener('input', updateHint); $(id).addEventListener('change', updateHint); });
+  $('d-cancel').addEventListener('click', closeDlg);
+  $('d-save').addEventListener('click', save);
+  $('dlg').addEventListener('click', function (ev) { if (ev.target === $('dlg')) closeDlg(); });
+  ['f-q', 'f-station', 'f-status'].forEach(function (id) { $(id).addEventListener('input', renderTable); $(id).addEventListener('change', renderTable); });
+  $('table-host').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-edit]'); if (!b) return;
+    var emp = DATA.employees.filter(function (x) { return String(x.employee_id) === b.getAttribute('data-edit'); })[0];
+    if (emp) openDlg(emp);
+  });
+  load();
+})();
+</script>
+</body>
+</html>
