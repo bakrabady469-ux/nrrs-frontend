@@ -1,95 +1,137 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NRRS — Dashboard (Admin)</title>
-<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
-<script src="theme.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — Analytics</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="theme.js"></script>
+  <script src="api.js"></script>
+  <script src="layout.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 </head>
-<body class="bg-light-surface text-light-on-surface font-body">
-<div id="app-header"></div>
-
-<main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
-  <div class="flex flex-wrap items-end justify-between gap-gutter-md">
-    <div>
-      <h1 class="font-headline text-headline-lg">Dashboard</h1>
-      <p class="text-body-md text-light-on-surface-variant">System overview and booking revenue (read only).</p>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header"></div>
+  <main class="max-w-7xl mx-auto px-gutter-md sm:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+    <section class="rounded-md p-6 text-white" style="background:linear-gradient(120deg,#004257,#0b7a8f)">
+      <h1 class="font-headline text-headline-lg">Railway command center</h1>
+      <p class="text-body-md" style="opacity:.85">Live insights from the Oracle database: passengers, trains, stations and revenue.</p>
+    </section>
+    <div id="state"></div>
+    <div id="content" class="hidden flex flex-col gap-6">
+      <div id="kpis" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+      <div id="insights" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+      <div id="charts" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+      <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4">
+        <h2 class="text-title-md">When is each station busy or empty?</h2>
+        <p class="text-body-sm text-light-on-surface-variant">Scheduled train stops per station and hour (timetable, not passengers). Darker = busier, pale = empty.</p>
+        <div id="heat" class="overflow-x-auto mt-3"></div>
+      </section>
     </div>
-    <button id="refresh" class="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-low text-label-md">Refresh</button>
-  </div>
-
-  <div id="state"></div>
-
-  <section id="sys" class="hidden flex flex-col gap-gutter-md">
-    <h2 class="font-headline text-title-lg">Network</h2>
-    <div id="sys-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md"></div>
-  </section>
-
-  <section id="bk" class="hidden flex flex-col gap-gutter-md">
-    <h2 class="font-headline text-title-lg">Bookings</h2>
-    <div id="bk-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md"></div>
-    <h2 class="font-headline text-title-lg mt-gutter-md">Revenue (EGP)</h2>
-    <div id="rev-cards" class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md"></div>
-    <p class="text-body-md text-light-on-surface-variant">Net revenue = total paid − total refunded.</p>
-  </section>
-</main>
-
-<script src="api.js"></script>
-<script src="layout.js"></script>
+  </main>
 <script>
 (function () {
-  const N = window.NRRS;
-  const esc = N.ui.esc;
-  const num = v => Number(v || 0).toLocaleString('en-US');
+  'use strict';
+  if (!NRRS.renderHeader('dashboard')) return;
+  var esc = NRRS.ui.esc, $ = function (i) { return document.getElementById(i); };
+  var charts = [];
+  function fmt(n) { return Number(n || 0).toLocaleString('en-US'); }
+  function sec(rows, name) { return rows.filter(function (r) { return r.sec === name; }); }
+  function top(a, n) { return a.slice().sort(function (x, y) { return y.v - x.v; }).slice(0, n); }
+  function card(icon, label, value, color) {
+    return '<div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4" style="border-top:4px solid ' + color + '">' +
+      '<span class="material-symbols-outlined" style="color:' + color + '">' + icon + '</span>' +
+      '<div class="text-label-md text-light-on-surface-variant mt-1">' + label + '</div>' +
+      '<div class="text-title-lg" dir="auto">' + esc(value) + '</div></div>';
+  }
+  function chart(title, note, type, labels, sets, opts, wide) {
+    var el = document.createElement('section');
+    el.className = 'bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4' + (wide ? ' lg:col-span-2' : '');
+    el.innerHTML = '<h2 class="text-title-md">' + title + '</h2><p class="text-body-sm text-light-on-surface-variant">' + note + '</p><div style="position:relative;height:280px" class="mt-3"></div>';
+    $('charts').appendChild(el);
+    var box = el.lastElementChild;
+    if (!labels.length) { box.textContent = 'No data yet.'; return; }
+    var cv = document.createElement('canvas'); box.appendChild(cv);
+    charts.push(new Chart(cv, { type: type, data: { labels: labels, datasets: sets },
+      options: Object.assign({ responsive: true, maintainAspectRatio: false }, opts || {}) }));
+  }
+  function k(a) { return a.map(function (r) { return r.k1; }); }
+  function v(a) { return a.map(function (r) { return Number(r.v); }); }
+  var COLORS = ['#004257', '#0b7a8f', '#e9a23b', '#d9534f', '#4caf7d', '#7b68a6'];
+  var flat = { plugins: { legend: { display: false } } };
+  var side = { indexAxis: 'y', plugins: { legend: { display: false } } };
 
-  function card(label, value, sub) {
-    return '<div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">' +
-      '<span class="text-label-md text-light-on-surface-variant">' + esc(label) + '</span>' +
-      '<span class="font-headline text-headline-lg">' + esc(value) + '</span>' +
-      (sub ? '<span class="text-body-md text-light-on-surface-variant">' + esc(sub) + '</span>' : '') + '</div>';
+  function heat(rows) {
+    var cells = sec(rows, 'heat'), ord = sec(rows, 'order').sort(function (a, b) { return a.v - b.v; });
+    var m = {}, max = 0, hours = [], totals = [], h, i;
+    for (h = 0; h < 24; h++) { hours.push(('0' + h).slice(-2)); totals.push(0); }
+    cells.forEach(function (c) { m[c.k1 + '|' + c.k2] = Number(c.v); max = Math.max(max, c.v); totals[+c.k2] += Number(c.v); });
+    var html = '<table style="border-collapse:separate;border-spacing:2px;font-size:11px"><tr><th></th>' +
+      hours.map(function (x) { return '<th style="width:26px;font-weight:500">' + x + '</th>'; }).join('') + '</tr>';
+    ord.forEach(function (s) {
+      html += '<tr><td style="white-space:nowrap;padding-right:6px">' + esc(s.k1) + '</td>';
+      for (i = 0; i < 24; i++) {
+        var n = m[s.k1 + '|' + hours[i]] || 0;
+        html += '<td title="' + esc(s.k1) + ' at ' + hours[i] + ':00 = ' + n + ' stops" style="height:20px;border-radius:4px;background:' +
+          (n ? 'rgba(0,66,87,' + (0.2 + 0.8 * n / max).toFixed(2) + ')' : '#eef2f4') + '"></td>';
+      }
+      html += '</tr>';
+    });
+    $('heat').innerHTML = html + '</table>';
+    return { hours: hours, totals: totals };
   }
-  function badgeCard(label, value, k) {
-    return '<div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">' +
-      '<span class="inline-flex w-fit items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full border text-label-md bg-status-' + k + ' text-on-status-' + k + ' border-status-' + k + '-border/30">' +
-      '<span class="w-1.5 h-1.5 rounded-full bg-on-status-' + k + '"></span>' + esc(label) + '</span>' +
-      '<span class="font-headline text-headline-lg">' + esc(value) + '</span></div>';
+
+  function render(rows) {
+    var st = sec(rows, 'status'), all = 0, by = {};
+    st.forEach(function (r) { all += Number(r.v); by[r.k1] = Number(r.v); });
+    var money = {}; sec(rows, 'money').forEach(function (r) { money[r.k1] = Number(r.v); });
+    $('kpis').innerHTML = card('confirmation_number', 'Total bookings', fmt(all), COLORS[0]) +
+      card('payments', 'Net revenue', fmt((money.paid || 0) - (money.refunded || 0)) + ' EGP', COLORS[4]) +
+      card('check_circle', 'Confirmed', fmt(by.CONFIRMED), COLORS[1]) +
+      card('cancel', 'Cancellation rate', (all ? (100 * (by.CANCELLED || 0) / all).toFixed(1) : 0) + '%', COLORS[3]);
+
+    var t = heat(rows), act = {};
+    sec(rows, 'board').forEach(function (r) { (act[r.k1] = act[r.k1] || [0, 0])[0] = Number(r.v); });
+    sec(rows, 'alight').forEach(function (r) { (act[r.k1] = act[r.k1] || [0, 0])[1] = Number(r.v); });
+    var names = Object.keys(act).sort(function (a, b) { return act[b][0] + act[b][1] - act[a][0] - act[a][1]; }).slice(0, 10);
+    var trains = top(sec(rows, 'train'), 10);
+    var min = Math.min.apply(null, t.totals), quiet = t.hours.filter(function (x, i) { return t.totals[i] === min; });
+    var load = sec(rows, 'load').sort(function (a, b) { return a.k2 - b.k2; });
+    var full = top(load, 1)[0];
+    $('insights').innerHTML = card('location_on', 'Busiest station', names[0] || '—', COLORS[2]) +
+      card('train', 'Most crowded train', trains[0] ? trains[0].k1 : '—', COLORS[5]) +
+      card('bedtime', min === 0 ? 'Hours with no trains' : 'Quietest hour', quiet.slice(0, 4).map(function (x) { return x + ':00'; }).join(', ') + (quiet.length > 4 ? ' +' + (quiet.length - 4) : ''), COLORS[0]) +
+      card('groups', 'Peak load after', full && full.v > 0 ? full.k1 + ' (' + full.v + ')' : '—', COLORS[3]);
+
+    charts.forEach(function (c) { c.destroy(); }); charts = []; $('charts').innerHTML = '';
+    chart('Passengers on board along the line', 'Active bookings on the train when it leaves each station, Cairo to Aswan, all trips combined.', 'line', k(load),
+      [{ data: v(load), fill: true, tension: .35, borderColor: COLORS[1], backgroundColor: 'rgba(11,122,143,.18)', pointRadius: 3 }], flat, true);
+    chart('Busiest stations', 'Top 10 by booked boardings and arrivals.', 'bar', names, [
+      { label: 'Boarding', data: names.map(function (n) { return act[n][0]; }), backgroundColor: COLORS[0] },
+      { label: 'Getting off', data: names.map(function (n) { return act[n][1]; }), backgroundColor: COLORS[2] }],
+      { indexAxis: 'y', scales: { x: { stacked: true }, y: { stacked: true } } });
+    chart('Most crowded trains', 'Booked seats per train, cancelled excluded.', 'bar', k(trains), [{ data: v(trains), backgroundColor: COLORS[1] }], side);
+    chart('Network traffic by hour', 'Scheduled stops at all stations for each hour of the day.', 'bar', t.hours, [{ data: t.totals, backgroundColor: COLORS[0] }], flat);
+    var routes = top(sec(rows, 'route'), 8);
+    chart('Most popular journeys', 'Top origin to destination pairs.', 'bar', k(routes), [{ data: v(routes), backgroundColor: COLORS[5] }], side);
+    var ty = top(sec(rows, 'type'), 10);
+    chart('Ticket value by train type', 'Fares of confirmed and completed bookings (EGP).', 'bar', k(ty), [{ data: v(ty), backgroundColor: COLORS[4] }], flat);
+    chart('Paid vs refunded', 'Successful payments and refunds (EGP).', 'bar', ['Paid', 'Refunded'], [{ data: [money.paid || 0, money.refunded || 0], backgroundColor: [COLORS[4], COLORS[3]] }], flat);
+    chart('Bookings by status', 'All bookings.', 'doughnut', k(st), [{ data: v(st), backgroundColor: COLORS }], {});
+    var pm = sec(rows, 'method');
+    chart('How people pay', 'Successful payments by method.', 'doughnut', k(pm), [{ data: v(pm), backgroundColor: COLORS }], {});
   }
-  const first = j => (j && Array.isArray(j.items)) ? (j.items[0] || {}) : (j || {});
-  const dateOnly = v => v ? N.fmt.date(v) : '-';
 
   async function load() {
-    const st = document.getElementById('state');
-    document.getElementById('sys').className = 'hidden';
-    document.getElementById('bk').className = 'hidden';
-    N.ui.loading(st);
+    $('content').classList.add('hidden');
+    NRRS.ui.loading($('state'), 'Crunching the numbers…');
     try {
-      const res = await Promise.all([N.api.dashboard(), N.api.reports()]);
-      const d = first(res[0]), r = first(res[1]);
-      st.innerHTML = '';
-      document.getElementById('sys-cards').innerHTML =
-        card('Stations', num(d.active_stations) + ' / ' + num(d.total_stations), 'active / total') +
-        card('Trains', num(d.trains), num(d.train_types) + ' train types') +
-        card('Trips', num(d.trips), dateOnly(d.first_service_date) + ' → ' + dateOnly(d.last_service_date)) +
-        card('Seats', num(d.total_seats), num(d.routes) + ' route');
-      document.getElementById('bk-cards').innerHTML =
-        card('Total bookings', num(r.total_bookings)) +
-        badgeCard('Pending', num(r.pending), 'pending') +
-        badgeCard('Confirmed', num(r.confirmed), 'confirmed') +
-        badgeCard('Cancelled', num(r.cancelled), 'cancelled');
-      document.getElementById('rev-cards').innerHTML =
-        card('Total paid', num(r.total_paid)) +
-        card('Total refunded', num(r.total_refunded)) +
-        card('Net revenue', num(r.net_revenue));
-      document.getElementById('sys').className = 'flex flex-col gap-gutter-md';
-      document.getElementById('bk').className = 'flex flex-col gap-gutter-md';
-    } catch (e) {
-      N.ui.error(st, e.message || 'Could not load the dashboard.', load);
-    }
+      if (!window.Chart) throw new Error('The charts library could not load. Check the internet and refresh.');
+      var rows = await NRRS.getAll('/analytics');
+      $('state').innerHTML = ''; $('content').classList.remove('hidden');
+      render(rows);
+    } catch (e) { $('content').classList.add('hidden'); NRRS.ui.error($('state'), e.message, load); }
   }
-
-  document.getElementById('refresh').onclick = load;
-  N.renderHeader('dashboard');
   load();
 })();
 </script>
