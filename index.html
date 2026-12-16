@@ -259,7 +259,8 @@
   const state = {
     trips: [],
     names: new Map(),    // station_id -> name
-    order: [],           // station ids in route order (taken from the first trip)
+    routes: [],          // [{ order: [station ids in line order], trips: [...] }], the biggest line first
+    fromIds: [],         // stations that have at least one station after them on some line
     stops: new Map(),    // trip_id -> Promise<stops[]>
     token: 0             // identifies the latest search, to ignore stale answers
   };
@@ -355,15 +356,28 @@
     $(id).replaceChildren(...pairs.map(([value, text]) => new Option(text, String(value))));
   }
 
-  function oneWayText() {
-    return 'الرحلات المتاحة تسير في اتجاه واحد فقط: من ' + state.names.get(state.order[0]) +
-      ' نحو ' + state.names.get(state.order[state.order.length - 1]) + '.';
+  // ---------- الخطوط (أكثر من خط في البيانات) ----------
+  const idx = (r, id) => r.order.indexOf(id);
+  // الخطوط التي تمر بمحطة «من» ثم «إلى» بهذا الترتيب.
+  const routesFor = (fromId, toId) => state.routes.filter((r) => {
+    const a = idx(r, fromId), b = idx(r, toId);
+    return a >= 0 && b > a;
+  });
+
+  function routesText() {
+    return 'الخطوط المتاحة: ' + state.routes.map((r) =>
+      state.names.get(r.order[0]) + ' ← ' + state.names.get(r.order[r.order.length - 1])).join(' | ');
   }
 
-  // قائمة «إلى» تعرض فقط المحطات التي تأتي بعد محطة «من» على الخط.
+  // قائمة «إلى» تعرض فقط المحطات التي تأتي بعد محطة «من» على أي خط يمر بها.
   function rebuildTo(preferredId) {
     const toSel = $('to');
-    const ids = state.order.slice(state.order.indexOf(Number($('from').value)) + 1);
+    const fromId = Number($('from').value);
+    const ids = [];
+    for (const r of state.routes) {
+      const i = idx(r, fromId);
+      if (i >= 0) for (const id of r.order.slice(i + 1)) if (!ids.includes(id)) ids.push(id);
+    }
     if (ids.length === 0) {
       toSel.replaceChildren(new Option('لا توجد محطات بعد هذه المحطة', ''));
       toSel.disabled = true;
@@ -488,26 +502,24 @@
     const results = $('results');
     results.replaceChildren();
 
-    const firstId = state.order[0];
-    const lastId = state.order[state.order.length - 1];
-
-    if (state.order.indexOf(fromId) === state.order.length - 1) {
-      summary.textContent = 'محطة ' + state.names.get(fromId) + ' هي آخر محطة على الخط، ولا توجد رحلات منها. ' + oneWayText();
+    if (!toId) {
+      summary.textContent = 'لا توجد محطات بعد هذه المحطة.';
       return;
     }
     if (fromId === toId) {
       summary.textContent = 'اختر محطتين مختلفتين.';
       return;
     }
-    if (state.order.indexOf(fromId) > state.order.indexOf(toId)) {
-      summary.textContent = 'لا توجد رحلات في هذا الاتجاه حالياً. الرحلات المتاحة تسير من ' +
-        state.names.get(firstId) + ' نحو ' + state.names.get(lastId) + '.';
+    const routes = routesFor(fromId, toId);
+    if (routes.length === 0) {
+      summary.textContent = 'لا توجد رحلات مباشرة من ' + state.names.get(fromId) + ' إلى ' + state.names.get(toId) + '. ' + routesText();
       return;
     }
 
-    const list = state.trips
-      .filter((t) => t.service_date.slice(0, 10) === date && (!type || t.type_name === type))
-      .sort((a, b) => a.scheduled_departure.localeCompare(b.scheduled_departure));
+    const list = routes
+      .flatMap((r) => r.trips.map((t) => ({ t, route: r })))
+      .filter(({ t }) => t.service_date.slice(0, 10) === date && (!type || t.type_name === type))
+      .sort((a, b) => a.t.scheduled_departure.localeCompare(b.t.scheduled_departure));
 
     if (list.length === 0) {
       summary.textContent = 'لا توجد رحلات بهذه المعايير. جرّب تاريخاً أو نوع قطار آخر.';
@@ -515,9 +527,9 @@
     }
     summary.textContent = tripsWord(list.length) + ' يوم ' + fmtDateKey(date);
 
-    const full = fromId === firstId && toId === lastId;
     const pending = [];
-    for (const t of list) {
+    for (const { t, route } of list) {
+      const full = fromId === route.order[0] && toId === route.order[route.order.length - 1];
       const card = tripCard(t, fromId, toId, full);
       results.append(card.node);
       if (!full) pending.push({ t, card });
@@ -538,6 +550,45 @@
     });
   }
 
+  // ---------- اكتشاف الخطوط من الرحلات ----------
+  // نجمع الرحلات في مجموعات (نفس الخط)، ونقرأ محطات رحلة واحدة من كل مجموعة فقط.
+  const groupBy = (trips, keyFn) => {
+    const m = new Map();
+    for (const t of trips) {
+      const k = keyFn(t);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(t);
+    }
+    return [...m.values()];
+  };
+  const byOrigDest = (t) => String(t.origin_station || '?') + '>' + String(t.destination_station || '?');
+  const byTrainTime = (t) => String(t.train_number) + '@' + fmtTime(t.scheduled_departure); // احتياطي لو بيانات الأصل/الوجهة غير دقيقة
+  const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+  async function resolveGroups(groups) {
+    const out = [];
+    await runPool(groups, async (trips) => { out.push({ trips, stops: await getStops(trips[0].trip_id) }); }, 6);
+    return out;
+  }
+
+  function groupsAreConsistent(groups) {
+    return groups.every(({ trips, stops }) => stops.length > 1 &&
+      sameName(stops[0].station_name, trips[0].origin_station) &&
+      sameName(stops[stops.length - 1].station_name, trips[0].destination_station));
+  }
+
+  function buildRoutes(groups, inactive) {
+    const byLine = new Map();
+    for (const { trips, stops } of groups) {
+      for (const s of stops) if (!state.names.has(s.station_id)) state.names.set(s.station_id, s.station_name);
+      const order = stops.map((s) => s.station_id).filter((id) => !inactive.has(id));
+      const key = order.join(',');
+      if (!byLine.has(key)) byLine.set(key, { order, trips: [] });
+      byLine.get(key).trips.push(...trips);
+    }
+    return [...byLine.values()].filter((r) => r.order.length > 1).sort((a, b) => b.trips.length - a.trips.length);
+  }
+
   // ---------- التهيئة ----------
   async function init() {
     setLive('wait', 'جارٍ الاتصال بقاعدة البيانات…');
@@ -547,20 +598,24 @@
     try {
       const [stations, trips] = await Promise.all([getAll('/stations'), getAll('/trips')]);
       if (trips.length === 0) throw new Error('EMPTY');
-      // ترتيب المحطات على الخط يؤخذ من محطات أول رحلة (يوجد خط واحد في البيانات الحالية).
-      const ref = await getStops(trips[0].trip_id);
 
       state.trips = trips;
       state.names = new Map(stations.map((s) => [s.station_id, s.station_name]));
-      for (const s of ref) if (!state.names.has(s.station_id)) state.names.set(s.station_id, s.station_name);
       const inactive = new Set(stations.filter((s) => s.station_status !== 'ACTIVE').map((s) => s.station_id));
-      state.order = ref.map((s) => s.station_id).filter((id) => !inactive.has(id));
 
-      const stationPairs = state.order.map((id) => [id, state.names.get(id)]);
-      fillSelect('from', stationPairs);
-      $('from').value = String(state.order[0]);
-      rebuildTo(state.order[state.order.length - 1]);
-      $('dirnote').textContent = oneWayText();
+      let groups = await resolveGroups(groupBy(trips, byOrigDest));
+      if (!groupsAreConsistent(groups)) groups = await resolveGroups(groupBy(trips, byTrainTime));
+      state.routes = buildRoutes(groups, inactive);
+      if (state.routes.length === 0) throw new Error('NO_ROUTES');
+
+      state.fromIds = [];
+      for (const r of state.routes) for (const id of r.order.slice(0, -1)) if (!state.fromIds.includes(id)) state.fromIds.push(id);
+
+      fillSelect('from', state.fromIds.map((id) => [id, state.names.get(id)]));
+      $('from').value = String(state.fromIds[0]);
+      const main = state.routes[0];
+      rebuildTo(main.order[main.order.length - 1]);
+      $('dirnote').textContent = routesText();
 
       const dates = [...new Set(trips.map((t) => t.service_date.slice(0, 10)))].sort();
       fillSelect('date', dates.map((d) => [d, fmtDateKey(d)]));
@@ -586,8 +641,7 @@
   // عكس الاتجاه: يُطبَّق فقط إذا كان الاتجاه المعكوس موجوداً في الرحلات، وإلا نشرح السبب.
   $('swap').addEventListener('click', () => {
     const f = Number($('from').value), t = Number($('to').value);
-    const fi = state.order.indexOf(f), ti = state.order.indexOf(t);
-    if (ti >= 0 && ti < fi) {
+    if (t && state.fromIds.includes(t) && routesFor(t, f).length > 0) {
       $('from').value = String(t);
       rebuildTo(f);
       runSearch();
@@ -595,9 +649,7 @@
     }
     state.token++;
     $('results').replaceChildren();
-    $('summary').textContent = (ti >= 0
-      ? 'لا توجد رحلات من ' + state.names.get(t) + ' إلى ' + state.names.get(f) + '. '
-      : 'لا توجد رحلات في الاتجاه العكسي. ') + oneWayText();
+    $('summary').textContent = 'لا توجد رحلات في الاتجاه العكسي بين هاتين المحطتين. ' + routesText();
   });
   init();
 })();

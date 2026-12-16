@@ -13,7 +13,7 @@
   <div id="app-header"></div>
   <main class="max-w-3xl mx-auto px-gutter-md py-gutter-lg flex flex-col gap-4">
     <section class="rounded-md p-6 text-white" style="background:linear-gradient(120deg,#004257,#0b7a8f)">
-      <h1 class="font-headline text-headline-lg">Train tracking · Cairo → Aswan</h1>
+      <h1 class="font-headline text-headline-lg">Train tracking</h1>
       <p class="text-body-sm" style="opacity:.85">Simulation based on the scheduled times in the database (not GPS).</p>
     </section>
     <select id="trip" class="rounded-md border-light-outline-variant"></select>
@@ -107,7 +107,8 @@
     try {
       var trips = await NRRS.getAll('/trips');
       $('trip').innerHTML = trips.map(function (r) {
-        return '<option value="' + esc(r.trip_id) + '">' + esc(r.train_number + ' · ' + r.train_name + ' · ' + NRRS.fmt.dateTime(r.scheduled_departure)) + '</option>';
+        var line = (r.origin_station && r.destination_station) ? r.origin_station + ' → ' + r.destination_station + ' · ' : '';
+        return '<option value="' + esc(r.trip_id) + '">' + esc(line + r.train_number + ' · ' + r.train_name + ' · ' + NRRS.fmt.dateTime(r.scheduled_departure)) + '</option>';
       }).join('');
       loadTrip();
     } catch (e) { NRRS.ui.error($('state'), e.message, init); }
