@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — Train tracking</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="theme.js"></script>
+  <script src="api.js"></script>
+  <script src="layout.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header"></div>
+  <main class="max-w-3xl mx-auto px-gutter-md py-gutter-lg flex flex-col gap-4">
+    <section class="rounded-md p-6 text-white" style="background:linear-gradient(120deg,#004257,#0b7a8f)">
+      <h1 class="font-headline text-headline-lg">Train tracking · Cairo → Aswan</h1>
+      <p class="text-body-sm" style="opacity:.85">Simulation based on the scheduled times in the database (not GPS).</p>
+    </section>
+    <select id="trip" class="rounded-md border-light-outline-variant"></select>
+    <div id="state"></div>
+    <div id="content" class="hidden flex flex-col gap-4">
+      <div class="sticky top-0 z-10 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-3 shadow">
+        <div class="flex items-center justify-between gap-2">
+          <div><div id="status" class="text-title-md"></div><div id="next" class="text-body-sm text-light-on-surface-variant"></div></div>
+          <div id="clock" class="font-mono text-headline-md" style="color:#004257"></div>
+        </div>
+        <input id="range" type="range" min="0" max="10000" value="0" class="w-full" aria-label="Trip time">
+        <div class="flex gap-2 items-center">
+          <button id="play" type="button" class="px-4 py-2 rounded bg-light-primary text-light-on-primary text-label-lg"></button>
+          <select id="speed" class="rounded border-light-outline-variant" aria-label="Speed">
+            <option value="300">Slow</option><option value="900" selected>Normal</option><option value="3600">Fast</option>
+          </select>
+          <span id="pct" class="ml-auto text-label-md"></span>
+        </div>
+      </div>
+      <div id="line" class="relative bg-light-surface-container-lowest border border-light-outline-variant rounded-md"></div>
+    </div>
+  </main>
+<script>
+(function () {
+  'use strict';
+  var me = NRRS.auth.session();
+  var key = !me ? 'mybooks' : ({ Citizen: 'mybooks', Employee: 'bookings', Admin: 'dashboard' })[me.role];
+  if (!NRRS.renderHeader(key)) return;
+  var esc = NRRS.ui.esc, $ = function (i) { return document.getElementById(i); };
+  var H = 56, TOP = 36, st = [], t = 0, t0 = 0, t1 = 0, playing = false, last = 0, seq = 0;
+  function pick(o, re) { var k = Object.keys(o).filter(function (x) { return re.test(x); })[0]; return k ? o[k] : null; }
+  function ms(x) { var n = x ? Date.parse(x) : NaN; return isNaN(n) ? null : n; }
+  function parse(rows) {
+    var a = rows.map(function (r) {
+      var ar = ms(r.scheduled_arrival || pick(r, /arriv/i)), de = ms(r.scheduled_departure || pick(r, /depart/i));
+      return { name: r.station_name || pick(r, /station.*name|name/i), order: Number(r.stop_order || pick(r, /order/i)), a: ar === null ? de : ar, d: de === null ? ar : de };
+    }).sort(function (x, y) { return x.order - y.order; });
+    if (a.length < 2 || a.some(function (s) { return !s.name || s.a === null; }))
+      throw new Error('Unexpected stops format. Fields received: ' + Object.keys(rows[0] || {}).join(', '));
+    return a;
+  }
+  function draw() {
+    var pos = 0, i, s;
+    var status = 'Arrived at ' + st[st.length - 1].name, next = 'Journey complete';
+    if (t >= t1) pos = st.length - 1;
+    else for (i = 0; i < st.length - 1; i++) {
+      s = st[i];
+      if (t <= s.d) { pos = i; status = 'At ' + s.name; next = 'Departs ' + NRRS.fmt.time(s.d); break; }
+      if (t < st[i + 1].a) {
+        pos = i + (t - s.d) / (st[i + 1].a - s.d); status = s.name + ' → ' + st[i + 1].name;
+        next = 'Next: ' + st[i + 1].name + ' in ' + Math.ceil((st[i + 1].a - t) / 60000) + ' min'; break;
+      }
+    }
+    $('status').textContent = status; $('next').textContent = next; $('clock').textContent = NRRS.fmt.time(t);
+    var p = (t - t0) / (t1 - t0);
+    $('range').value = Math.round(p * 10000); $('pct').textContent = Math.round(p * 100) + '% of the journey';
+    $('train').style.top = (TOP + pos * H - 20) + 'px'; $('done').style.height = (pos * H) + 'px';
+    [].forEach.call(document.querySelectorAll('.dot'), function (d, j) { d.style.background = j <= pos ? '#e9a23b' : '#fff'; });
+    $('play').textContent = playing ? '⏸ Pause' : '▶ Play';
+  }
+  function build() {
+    var h = '<div style="position:absolute;left:39px;top:' + TOP + 'px;width:6px;height:' + (st.length - 1) * H + 'px;background:#dde5e9;border-radius:3px"></div>' +
+      '<div id="done" style="position:absolute;left:39px;top:' + TOP + 'px;width:6px;background:#e9a23b;border-radius:3px"></div>';
+    st.forEach(function (s, i) {
+      h += '<div class="dot" style="position:absolute;left:32px;top:' + (TOP + i * H - 10) + 'px;width:20px;height:20px;border-radius:50%;border:4px solid #004257"></div>' +
+        '<div style="position:absolute;left:84px;right:12px;top:' + (TOP + i * H - 12) + 'px;display:flex;justify-content:space-between"><span>' + esc(s.name) + '</span><span class="font-mono text-mono-sm">' + NRRS.fmt.time(s.a) + '</span></div>';
+    });
+    h += '<div id="train" style="position:absolute;left:21px;width:42px;height:42px;border-radius:50%;background:#004257;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 0 0 7px rgba(11,122,143,.25)">🚆</div>';
+    $('line').style.height = (TOP * 2 + (st.length - 1) * H) + 'px'; $('line').innerHTML = h;
+  }
+  async function loadTrip() {
+    var mine = ++seq; playing = false;
+    $('content').classList.add('hidden'); NRRS.ui.loading($('state'), 'Loading the timetable…');
+    try {
+      var rows = await NRRS.getAll('/trips/' + $('trip').value + '/stops');
+      if (mine !== seq) return;
+      st = parse(rows); t0 = t = st[0].d; t1 = st[st.length - 1].a;
+      $('state').innerHTML = ''; $('content').classList.remove('hidden'); build(); draw();
+    } catch (e) { if (mine === seq) NRRS.ui.error($('state'), e.message, loadTrip); }
+  }
+  function tick(now) {
+    if (playing) { t = Math.min(t1, t + Math.min(now - last, 100) * $('speed').value); if (t >= t1) playing = false; draw(); }
+    last = now; requestAnimationFrame(tick);
+  }
+  $('play').onclick = function () { if (t >= t1) t = t0; playing = !playing; draw(); };
+  $('range').oninput = function () { t = t0 + (t1 - t0) * this.value / 10000; draw(); };
+  $('trip').onchange = loadTrip;
+  requestAnimationFrame(tick);
+  async function init() {
+    NRRS.ui.loading($('state'), 'Loading trains…');
+    try {
+      var trips = await NRRS.getAll('/trips');
+      $('trip').innerHTML = trips.map(function (r) {
+        return '<option value="' + esc(r.trip_id) + '">' + esc(r.train_number + ' · ' + r.train_name + ' · ' + NRRS.fmt.dateTime(r.scheduled_departure)) + '</option>';
+      }).join('');
+      loadTrip();
+    } catch (e) { NRRS.ui.error($('state'), e.message, init); }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
