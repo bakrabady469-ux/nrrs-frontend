@@ -185,3 +185,14 @@
     }
   };
 })();
+
+/* Floating link to the complaints page, for any signed-in user. */
+document.addEventListener('DOMContentLoaded', function () {
+  var s = window.NRRS && NRRS.auth.session();
+  if (!s || /(login|complaints)\.html$/.test(location.pathname)) return;
+  var a = document.createElement('a');
+  a.href = 'complaints.html';
+  a.textContent = s.role === 'Citizen' ? '📝 Complaints · الشكاوى' : '📝 Citizen complaints · الشكاوى';
+  a.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:40;background:#004257;color:#fff;padding:12px 18px;border-radius:999px;font-size:14px;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+  document.body.appendChild(a);
+});

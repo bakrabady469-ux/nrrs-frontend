@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NRRS — الشكاوى</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <script src="theme.js"></script>
+  <script src="api.js"></script>
+  <script src="layout.js"></script>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen">
+  <div id="app-header" dir="ltr"></div>
+  <main class="max-w-3xl mx-auto px-gutter-md py-gutter-lg flex flex-col gap-4">
+    <section class="rounded-md p-6 text-white" style="background:linear-gradient(120deg,#004257,#0b7a8f)">
+      <h1 class="font-headline text-headline-lg" id="title"></h1>
+      <p class="text-body-md" style="opacity:.85" id="sub"></p>
+    </section>
+    <form id="form" class="hidden flex-col gap-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4">
+      <h2 class="text-title-md">شكوى جديدة</h2>
+      <label class="flex flex-col gap-1 text-label-md">نوع الشكوى
+        <select id="category" class="rounded border-light-outline-variant"></select></label>
+      <label class="flex flex-col gap-1 text-label-md">العنوان
+        <input id="subject" maxlength="120" class="rounded border-light-outline-variant"></label>
+      <label class="flex flex-col gap-1 text-label-md">التفاصيل
+        <textarea id="message" maxlength="600" rows="4" class="rounded border-light-outline-variant"></textarea></label>
+      <label class="flex flex-col gap-1 text-label-md">رقم الحجز (اختياري)
+        <input id="ref" dir="ltr" placeholder="DEMO-..." class="rounded border-light-outline-variant font-mono"></label>
+      <p class="text-body-sm text-light-on-surface-variant">نظام تجريبي: لا تكتب أي بيانات شخصية حقيقية.</p>
+      <p id="msg" class="text-body-sm" aria-live="polite"></p>
+      <button id="send" class="self-start px-5 py-2 rounded bg-light-primary text-light-on-primary text-label-lg disabled:opacity-45">إرسال الشكوى</button>
+    </form>
+    <div id="chips" class="flex flex-wrap gap-2"></div>
+    <div id="list" class="flex flex-col gap-3"></div>
+  </main>
+<script>
+(function () {
+  'use strict';
+  var me = NRRS.auth.session();
+  if (!NRRS.renderHeader(!me ? 'mybooks' : ({ Citizen: 'mybooks', Employee: 'bookings', Admin: 'dashboard' })[me.role])) return;
+  var staff = me.role !== 'Citizen', esc = NRRS.ui.esc, $ = function (i) { return document.getElementById(i); };
+  var CAT = { DELAY: 'تأخير', CLEANLINESS: 'نظافة', STAFF: 'موظف', PAYMENT: 'دفع', OTHER: 'أخرى' };
+  var ST = { NEW: ['جديدة', '#b45309', '#fef3c7'], IN_PROGRESS: ['قيد المراجعة', '#1d4ed8', '#dbeafe'], RESOLVED: ['اتحلت', '#15803d', '#dcfce7'] };
+  var rows = [], filter = 'ALL';
+  function call(b) { b.user_id = me.user_id; return NRRS.post('/complaints', b); }
+  $('title').textContent = staff ? 'شكاوى المواطنين' : 'الشكاوى والمقترحات';
+  $('sub').textContent = staff ? 'راجع الشكاوى، رد عليها، وغير حالتها.' : 'ابعت شكوتك وتابع حالتها ورد الإدارة.';
+  $('category').innerHTML = Object.keys(CAT).map(function (k) { return '<option value="' + k + '">' + CAT[k] + '</option>'; }).join('');
+  if (!staff) { $('form').classList.remove('hidden'); $('form').classList.add('flex'); }
+
+  function render() {
+    $('chips').innerHTML = ['ALL', 'NEW', 'IN_PROGRESS', 'RESOLVED'].map(function (k) {
+      var n = k === 'ALL' ? rows.length : rows.filter(function (r) { return r.status === k; }).length;
+      return '<button type="button" data-f="' + k + '" class="px-4 py-1 rounded-full border text-label-md ' + (filter === k ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-lowest border-light-outline-variant') + '">' + (k === 'ALL' ? 'الكل' : ST[k][0]) + ' (' + n + ')</button>';
+    }).join('');
+    var show = rows.filter(function (r) { return filter === 'ALL' || r.status === filter; });
+    $('list').innerHTML = show.length ? show.map(function (r) {
+      var s = ST[r.status] || [r.status, '#333', '#eee'];
+      var h = '<article data-id="' + esc(r.id) + '" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-4 flex flex-col gap-2">' +
+        '<div class="flex justify-between items-start gap-2"><h3 class="text-title-md" dir="auto">' + esc(r.subject) + '</h3><span class="px-3 py-1 rounded-full text-label-md" style="white-space:nowrap;color:' + s[1] + ';background:' + s[2] + '">' + esc(s[0]) + '</span></div>' +
+        '<div class="text-body-sm text-light-on-surface-variant">' + esc(CAT[r.category] || r.category) + ' · ' + esc(r.date) + (staff && r.name ? ' · ' + esc(r.name) : '') + (r.booking_reference ? ' · <bdi>' + esc(r.booking_reference) + '</bdi>' : '') + '</div>' +
+        '<p class="text-body-md" dir="auto" style="white-space:pre-wrap">' + esc(r.message) + '</p>';
+      if (staff) h += '<textarea maxlength="600" rows="2" placeholder="اكتب الرد..." class="rounded border-light-outline-variant">' + esc(r.reply || '') + '</textarea>' +
+        '<div class="flex gap-2 items-center flex-wrap"><select class="rounded border-light-outline-variant" style="min-width:150px">' + Object.keys(ST).map(function (k) { return '<option value="' + k + '"' + (k === r.status ? ' selected' : '') + '>' + ST[k][0] + '</option>'; }).join('') + '</select>' +
+        '<button type="button" data-save class="px-4 py-2 rounded bg-light-primary text-light-on-primary text-label-md">حفظ الرد</button><span class="text-body-sm text-light-error"></span></div>';
+      else if (r.reply) h += '<div class="rounded-md p-3 bg-light-surface-container-low"><div class="text-label-md">رد الإدارة</div><p class="text-body-md" dir="auto" style="white-space:pre-wrap">' + esc(r.reply) + '</p></div>';
+      return h + '</article>';
+    }).join('') : '<p class="text-center text-body-md text-light-on-surface-variant p-6">لا توجد شكاوى هنا.</p>';
+  }
+  async function load() {
+    NRRS.ui.loading($('list'), 'جاري التحميل…');
+    try { rows = (await call({ action: 'list' })) || []; render(); } catch (e) { NRRS.ui.error($('list'), e.message, load); }
+  }
+  $('chips').onclick = function (e) { var b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } };
+  $('list').onclick = async function (e) {
+    var b = e.target.closest('[data-save]'); if (!b) return;
+    var a = b.closest('article'); b.disabled = true;
+    try { await call({ action: 'reply', id: Number(a.dataset.id), status: a.querySelector('select').value, reply: a.querySelector('textarea').value }); load(); }
+    catch (x) { b.nextElementSibling.textContent = x.message; b.disabled = false; }
+  };
+  $('form').onsubmit = async function (e) {
+    e.preventDefault();
+    var m = $('msg'); m.className = 'text-body-sm text-light-error';
+    if (!$('subject').value.trim() || !$('message').value.trim()) { m.textContent = 'اكتب العنوان والتفاصيل.'; return; }
+    $('send').disabled = true; m.textContent = '';
+    try {
+      await call({ action: 'create', category: $('category').value, subject: $('subject').value, message: $('message').value, booking_reference: $('ref').value.trim() });
+      this.reset(); m.className = 'text-body-sm'; m.textContent = '✅ شكوتك وصلت.'; filter = 'ALL'; load();
+    } catch (x) { m.textContent = x.message; }
+    $('send').disabled = false;
+  };
+  load();
+})();
+</script>
+</body>
+</html>
